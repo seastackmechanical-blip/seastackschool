@@ -1614,8 +1614,8 @@ openBooking = function(cid,key){
 function showRealBooking(){
   const c=cls(RB.cid), t=teacher(c.t), body=$("#dlgBody"), x=`<button class="x" onclick="$('#dlg').close()" aria-label="Close">×</button>`;
   if(RB.done){
-    body.innerHTML = `<div class="dlg-head"><h3>You're booked</h3>${x}</div>
-      <div class="ok"><b>${esc(c.title)}</b><div>${fmtDay(RB.done.start)}, ${fmtTime(RB.done.start)} (your time) · for ${esc(RB.done.who)}${RB.done.extra?`, plus the same time on ${RB.done.extra} more ${RB.done.extra===1?"week":"weeks"}`:""}</div></div>
+    body.innerHTML = `<div class="dlg-head"><h3>✓ You're booked</h3>${x}</div>
+      <div class="ok" style="font-size:1.05rem"><b>${esc(c.title)}</b> with ${esc(t.name)}<div style="font-size:1.15rem;margin:6px 0"><b>${fmtDay(RB.done.start)}, ${fmtTime(RB.done.start)}</b></div><div class="small">Your time zone: ${esc(String(TZ).replace(/_/g," "))}</div><div>For ${esc(RB.done.who)}${RB.done.extra?`, plus the same time on ${RB.done.extra} more ${RB.done.extra===1?"week":"weeks"}`:""}</div></div>
       <p class="small muted" style="margin-top:12px">Nothing was charged: online payment is not open yet. ${c.mode==="in_person"?`This class is in person${c.place?" in "+esc(c.place):""}. The address is in My lessons once the teacher has added it.`:A.links[c.id]?"The lesson link is in My lessons.":"The teacher hasn't added a lesson link yet. It will appear in My lessons when they do."}</p>
       <div style="display:flex;justify-content:flex-end"><a class="btn" href="#/learning" onclick="$('#dlg').close()">Go to My lessons</a></div>`;
     return;
@@ -1628,9 +1628,9 @@ function showRealBooking(){
   else if(!A.learner) block=`Lessons are booked from a student or parent account. You're signed in with ${A.teacher?"a teacher":A.aff?"an affiliate":A.school?"a school":"the admin"} account.`;
   else if(A.learner.status!=="active") block="This account is suspended, so it can't book lessons.";
   else if(!parent && c.ages[1]<13) block="This class is for children under 13, so it's booked from a parent account.";
-  else if(!parent && !A.learner.birth_year) block=`Add your year of birth in your account first, so we can check this class fits your age. <a href="#/account" onclick="$('#dlg').close()">Open my account</a>`;
+  else if(!parent && !A.learner.birth_year) block=`<b>One step before you can book:</b> add your year of birth to your profile, so we can check this class fits your age. It takes a few seconds.<div style="margin-top:10px"><a class="btn sm" href="#/account" onclick="A.focusBirth=1;$('#dlg').close()">Finish my profile</a></div>`;
   else if(!parent && (myAge<c.ages[0] || myAge>c.ages[1])) block=`This class is for ${ageLabel(c.ages).toLowerCase()}, so it doesn't fit your age.`;
-  else if(parent && !A.children.length) block=`Add your child to your account first. <a href="#/account" onclick="$('#dlg').close()">Open my account</a>`;
+  else if(parent && !A.children.length) block=`<b>One step before you can book:</b> add your child to your account (first name and year of birth).<div style="margin-top:10px"><a class="btn sm" href="#/account" onclick="A.focusChild=1;$('#dlg').close()">Add my child</a></div>`;
   else if(parent && !kids.length) block=`This class is for ${ageLabel(c.ages).toLowerCase()}. None of the children on your account are that age.`;
   if(!block && PAY.enabled && !PAY.payable.has(c.t)) block=(t.school?"This school":"This teacher")+" isn't set up to take paid bookings yet. Please check back soon.";
   if(kids.length && !kids.some(k=>k.id===RB.child)) RB.child=kids[0].id;
@@ -1639,8 +1639,8 @@ function showRealBooking(){
     <div class="small">with <a href="#/teacher/${t.id}" onclick="$('#dlg').close()">${esc(t.name)}</a> · ${c.mins} min · ${money(c.price)} · ${ageLabel(c.ages)} · ${modeLabel(c)}</div></div>${x}</div>
     <label class="small muted" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px">Times are shown in <select class="tzpick" id="tzbook" onchange="setTZ(this.value)" style="max-width:230px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit">${tzOptions()}</select></label>
     ${t.tz?`<p class="small muted" style="margin:6px 0 0">The teacher's time zone is ${esc(t.tz.replace(/_/g," "))}.</p>`:""}
-    <div class="slots" role="group" aria-label="Choose a time">${ss.map(s=>`<button class="slot" aria-pressed="${RB.key===s.key}" ${s.left?"":"disabled"} onclick="RB.key='${s.key}';RB.err='';showRealBooking()"><b>${fmtDay(s.start)}</b>${fmtTime(s.start)}<div class="small ${s.left<=2&&s.left?"places low":"muted"}">${s.left?(c.type==="private"?"Open":s.left+" of "+c.cap+" places left"):"Full"}</div></button>`).join("") || "<p>No open times in the next two weeks.</p>"}</div>
-    ${block?`<div class="notice">${block}</div>`:`
+    ${block?`<div class="notice" style="margin:12px 0">${block}</div>`:""}<div class="slots" role="group" aria-label="Choose a time">${ss.map(s=>`<button class="slot" aria-pressed="${RB.key===s.key}" ${s.left?"":"disabled"} onclick="RB.key='${s.key}';RB.err='';showRealBooking()"><b>${fmtDay(s.start)}</b>${fmtTime(s.start)}<div class="small ${s.left<=2&&s.left?"places low":"muted"}">${s.left?(c.type==="private"?"Open":s.left+" of "+c.cap+" places left"):"Full"}</div></button>`).join("") || "<p>No open times in the next two weeks.</p>"}</div>
+    ${block?"":`
     ${parent?`<label class="field" style="margin:12px 0">Which child is this lesson for?<select id="rb-child" onchange="RB.child=this.value">${kids.map(k=>`<option value="${k.id}" ${RB.child===k.id?"selected":""}>${esc(k.first_name)}, ${kidAge(k)}</option>`).join("")}</select></label>`
             :`<p class="small" style="margin:12px 0">Booking for <b>${esc(A.learner.full_name||"you")}</b>.</p>`}
     ${parent && kids.some(k=>kidAge(k)<13) && (c.mode==="in_person" || c.ages[1]>=18)?`<div class="notice" style="margin:0 0 10px"><b>For young children:</b> ${c.mode==="in_person"?"this class is in person. Stay with your child or nearby, and make sure the place is one you're comfortable with. ":""}${c.ages[1]>=18?"This class also takes adults, so your child may be in a group with grown-ups. ":""}"Identity checked" means SeastackSchool saw the teacher's ID; it is not a background check. If anything worries you, use Report on the teacher's page.</div>`:""}
@@ -1670,7 +1670,7 @@ async function bookReal(){
   notifyBooking(r.data,"booked");
   const who = parent ? (A.children.find(k=>k.id===RB.child)?.first_name||"your child") : (A.learner.full_name||"you");
   await loadMe(); await loadPublic();
-  RB.done={start:new Date(start),who,extra}; toast(extra?`${extra+1} lessons booked`:"Lesson booked"); render(); showRealBooking();
+  RB.done={start:new Date(start),who,extra}; toast(`You're booked: ${fmtDay(new Date(start))}, ${fmtTime(new Date(start))}${extra?` (+${extra} more)`:""}. See My lessons.`); render(); showRealBooking();
 }
 
 /* ---------- your own account: getting started (teachers), change password, delete account ---------- */
@@ -2411,6 +2411,7 @@ render = function(){
     putDrafts();
   } else baseRender();
   fieldHints();
+  profileHint(r);
   trackVisit(r);
   if(A.pendingClass && A.ready){
     const id=A.pendingClass; A.pendingClass=null;
@@ -2536,3 +2537,21 @@ function tabBar(){
 { const baseChrome = chrome; chrome = function(){ baseChrome(); tabBar() }; }
 window.addEventListener("hashchange", ()=>setTimeout(tabBar, 0));
 tabBar();
+
+/* ---------- tell families before they try to book that the profile is not finished ---------- */
+function profileGapText(){
+  if(!A.learner || A.learner.status!=="active") return "";
+  if(A.learner.role==="parent") return A.children.length ? "" : `Before you can book, add your child to your account. <a href="#/account" onclick="A.focusChild=1">Add my child</a>`;
+  return A.learner.birth_year ? "" : `Before you can book, add your year of birth to your profile. <a href="#/account" onclick="A.focusBirth=1">Finish my profile</a>`;
+}
+function profileHint(r){
+  const old=document.getElementById("profile-hint"); if(old) old.remove();
+  if(["classes","teacher","learning","school"].includes(r)){
+    const t=profileGapText(), app=document.getElementById("app");
+    if(t && app){ const d=document.createElement("div"); d.id="profile-hint"; d.className="wrap"; d.innerHTML=`<div class="notice" style="margin:14px 0 0"><b>One step left:</b> ${t}</div>`; app.prepend(d) }
+  }
+  if(r==="account" && (A.focusBirth||A.focusChild)){
+    const el=document.getElementById(A.focusBirth?"ac-birth":"ch-name");
+    if(el){ A.focusBirth=A.focusChild=0; setTimeout(()=>{ el.scrollIntoView({block:"center"}); el.focus() },60) }
+  }
+}
