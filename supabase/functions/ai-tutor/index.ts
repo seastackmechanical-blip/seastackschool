@@ -134,7 +134,7 @@ Deno.serve(async (req: Request) => {
 <p>Hello,</p>
 <p><b>${esc(first)}</b> would like to use SeastackSchool's <b>AI teachers</b> (such as Echo) and gave your email address as their parent or guardian.</p>
 <p><b>The AI teachers are AIs, not people.</b> Seastack made them. Each one teaches one subject (Echo teaches how to talk to AI well: asking clear questions, checking answers, and using AI safely and honestly). They refuse other topics and never ask for personal details.</p>
-<p>What is saved: the chats with the AI teachers, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models.</p>
+<p>What is saved: the chats with the AI teachers, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models. Chats are kept for 12 months even if your teen removes them from their list, so we can review anything that is reported.</p>
 <p>The AI teachers stay locked until you agree. You can withdraw your agreement at any time from the same link.</p>
 <p><a href="${link}" style="display:inline-block;background:#5b49c6;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Review and decide</a></p>
 <p style="color:#776f86;font-size:13px">If you don't know who this is, you can ignore this email: nothing will be unlocked.</p></div>`;

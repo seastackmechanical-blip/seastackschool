@@ -60,7 +60,7 @@ async function tutorParent(e){
   toast("Email sent. The AI teachers unlock when your parent or guardian agrees."); await tutorLoad(true);
 }
 async function tutorDelete(){
-  if(!T.conv || !confirm("Remove this chat from your list? SeastackSchool keeps a copy of every chat as a record (see the Privacy page), so staff can still see it.")) return;
+  if(!T.conv || !confirm("Remove this chat from your list? SeastackSchool keeps a copy of every chat as a record for 12 months (see the Privacy page). Staff can see it only if it is reported or flagged, or for a quality check.")) return;
   const r=await sb.rpc("tutor_delete_conversation",{p_id:T.conv}); if(r.error) return toast(r.error.message);
   T.conv=null; T.msgs=[]; toast("Chat removed from your list"); await tutorLoad(true);
 }
@@ -108,7 +108,7 @@ const TUTOR_RULES = `<ul class="small" style="margin:8px 0 0;padding-left:18px">
   <li>AI teachers can make mistakes. Check anything important.</li>
   <li>They won't help with homework you'll hand in as your own, or with medical, legal or money advice.</li>
   <li>Don't share personal details like your address, school or phone number. If you do, we'll remove them.</li>
-  <li>Your chats are saved for 12 months so we can keep the AI teachers safe. Under 18, your parent can see which lessons you covered. SeastackSchool staff read a chat only if something is reported or flagged, or to check quality. Chats are not used to train AI models.</li>
+  <li>Your chats are saved for 12 months so we can keep the AI teachers safe. Under 18, your parent can see which lessons you covered. SeastackSchool staff read a chat only if something is reported or flagged, or to check quality. Chats are not used to train AI models. "Remove chat" hides a chat from your list; SeastackSchool still keeps it as a record for 12 months.</li>
   <li>See something wrong or upsetting? Press <b>Report this answer</b>.</li>
   <li><b>If you're in danger or thinking about hurting yourself</b>, contact your local emergency number now, or find a free helpline at findahelpline.com.</li></ul>`;
 
