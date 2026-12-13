@@ -230,7 +230,7 @@ async function mkOpen(on){ if(await mkDo("board_open",{p_class:MK.b.c,p_starts:M
 function mkView(){
   const [r,a,b]=location.hash.replace(/^#\/?/,"").split("/"), who=(A.user&&A.user.id)||"";
   if(MK.who!==who){ MK.who=who; MK.st=null; MK.rooms=MK.room=MK.b=MK.pick=null; MK.d={} }
-  if(!MK.st){ if(!MK.loading) mkLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
+  if(!A.ready||!MK.st){ if(A.ready&&!MK.loading) mkLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
   if(!MK.st.on) return `<div class="sc"><section class="band"><div class="in"><div class="stack"><h2>This page is not open yet</h2><p class="big sub">New tools for teachers are being prepared.</p><div><a class="b" href="#/">Go to the home page</a></div></div></div></section></div>`;
   return r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):mkFind();
 }
