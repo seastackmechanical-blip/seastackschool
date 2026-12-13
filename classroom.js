@@ -10,7 +10,48 @@ scNarrow.addEventListener("change",()=>{ if(routeName()==="classroom") render() 
 /* ---------- small memory on this device: the step, unfinished answers, own notes and switches ---------- */
 const scMem = (k,v) => { const key=`sc:${(A.user&&A.user.id)||"-"}:${k}`; try{ if(v===undefined) return localStorage.getItem(key)||""; v?localStorage.setItem(key,v):localStorage.removeItem(key) }catch(e){} return "" };
 const scDraft = k => SC.draft[k]??(SC.draft[k]=scMem("draft:"+k));
-function scKeep(k,v){ SC.draft[k]=v; scMem("draft:"+k,v) }
+function scKeep(k,v){ SC.draft[k]=v; scMem("draft:"+k,v); const [at,id]=k.split(":"); scQueue(at,{drafts:{[id]:v}}) }
+function scPlace(at,i){ scMem("step:"+at,String(i)); scQueue(at,{step:i}) }
+function scNote(v){ scMem("note:"+SC.key,v); scQueue(SC.key,{note:v}) }
+
+/* ---------- the same work on every device ----------
+   Every change is kept on this device first, then sent to the account. What could not be sent waits here ("sync:<lesson>") until there is a connection. */
+let scTimer=0, scBusy=false;
+const scLessonAt = at => { const [slug,pos]=at.split("/"); return ((SC.st&&SC.st.state.lessons)||[]).find(l=>l.tutor===slug&&l.pos===+pos) };
+const scWaiting = n => { try{ return JSON.parse(scMem("sync:"+n)||"null") }catch(e){ return null } };
+const scSaved = () => SC.offline?"Saved on this device. It goes to your account when you are online again.":"Saved to your account as you type.";
+const scShowSaved = () => document.querySelectorAll("[data-saved]").forEach(e=>{ const t=scSaved(); if(e.textContent!==t) e.textContent=t });
+function scQueue(at,part){
+  const l=scLessonAt(at); if(!l||!A.user) return; const w=scWaiting(l.n)||{};
+  scMem("sync:"+l.n,JSON.stringify({...w,...part,drafts:{...w.drafts,...part.drafts}})); scLater(1200);
+}
+function scLater(ms){ clearTimeout(scTimer); scTimer=setTimeout(scSync,ms) }
+async function scSync(){
+  if(scBusy||!A.user) return; scBusy=true; let again=0;
+  const pre=`sc:${A.user.id}:sync:`; let keys=[]; try{ keys=Object.keys(localStorage).filter(k=>k.startsWith(pre)) }catch(e){}
+  for(const key of keys){
+    const n=key.slice(pre.length), sent=scMem("sync:"+n); let r;
+    try{ r=await sb.rpc("tutor_work_save",{p_lesson:+n,p:JSON.parse(sent)}) }catch(e){ r={error:{}} }
+    SC.offline=!!(r.error&&!r.error.code);                                   // no code: the database was not reached
+    if(SC.offline){ again=20000; break }
+    if(scMem("sync:"+n)===sent) scMem("sync:"+n,""); else again=1200;       // the learner typed on while this was being sent
+  }
+  scBusy=false; scShowSaved(); if(again) scLater(again);
+}
+// bring the account's copy to this device; a change still waiting here is newer and stays
+async function scPull(l,at){
+  let r; try{ r=await sb.rpc("tutor_work_get",{p_lesson:l.n}) }catch(e){ return }
+  if(r.error||!r.data||SC.key!==at) return; const w=r.data.work, wait=scWaiting(l.n)||{}; let moved=false;
+  if(JSON.stringify(SC.level)!==JSON.stringify(r.data.level)){ SC.level=r.data.level; moved=true }
+  if(w){
+    Object.entries(w.drafts||{}).forEach(([id,v])=>{ const k=at+":"+id; if((wait.drafts||{})[id]===undefined&&scDraft(k)!==v){ SC.draft[k]=v; scMem("draft:"+k,v); moved=true } });
+    if(wait.note===undefined&&w.note&&w.note!==scMem("note:"+at)){ scMem("note:"+at,w.note); moved=true }
+    if(wait.step===undefined&&!SC.moved&&w.step!==SC.step){ SC.step=w.step; scMem("step:"+at,String(w.step)); moved=true }
+  }
+  if(moved) render();
+}
+addEventListener("online",()=>{ if(routeName()!=="classroom") return; scLater(0); if(T.err&&!T.sending) SC.key="", render() });   // an answer may have arrived while the connection was lost
+addEventListener("pagehide",()=>{ if(A.user) scSync() });
 function scSwitch(k){ scMem(k,scMem(k)?"":"1"); if(k==="voice"&&!scMem(k)) scHush(); render() }
 function scHush(){ if(window.speechSynthesis){ speechSynthesis.cancel(); T.speaking=null } }
 
@@ -28,6 +69,8 @@ const SC_DRAW = {
   list:r=>`<ul class="ideas">${r.map((x,i)=>`<li class="draw" style="--i:${i}">${x[1]?`<b>${esc(x[0])}</b><br>${esc(x.slice(1).join(" "))}`:esc(x[0])}</li>`).join("")}</ul>`
 };
 const scDraw = b => !b||!SC_DRAW[b.kind]||!(b.rows||[]).length?"":SC_DRAW[b.kind](b.rows,b.mark||[]);
+
+window.scDrawing = scDraw;   // the staff page shows the same drawing in a report
 
 /* ---------- things to try on the board: steps.lab of a lesson ---------- */
 const SC_LAB = {
@@ -60,7 +103,7 @@ function scType(el){
   document.querySelectorAll("[data-req]").forEach((b,i)=>{ const on=SC_REQ[i][1](el.value); b.classList.toggle("on",on); b.querySelector("span").textContent=on?"Seen":"Not yet" });
 }
 // the learner opens a step: the lesson's own board for that step comes back
-function scStep(i){ SC.step=i; SC.bm=null; SC.said=false; SC.ask=false; SC.view="board"; scMem("step:"+SC.key,String(i)); render(); window.scrollTo(0,0); const h=$(".sc .canvas h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}) } }
+function scStep(i){ SC.step=i; SC.bm=null; SC.said=false; SC.ask=false; SC.view="board"; SC.moved=true; scPlace(SC.key,i); render(); window.scrollTo(0,0); const h=$(".sc .canvas h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}) } }
 function scView(v){ SC.view=v; render(); window.scrollTo(0,0); if(v==="teacher") scLogEnd() }
 function scTab(t){ SC.tab=t; render(); if(t==="ask") scLogEnd() }
 function scAsk(on){ SC.ask=on; if(on) scHush(); render() }
@@ -68,9 +111,10 @@ function scOwn(){ SC.ask=false; SC.tab="ask"; if(scNarrow.matches) SC.view="teac
 function scPick(slug,pos){ location.hash=`#/classroom/${slug}/${pos}` }
 const scLogEnd = () => setTimeout(()=>{ const b=$("#sc-log"); if(b) b.scrollTop=b.scrollHeight },30);
 async function scEnter(c,l){
-  Object.assign(SC,{key:c.slug+"/"+l.pos,ex:null,bm:null,said:true,ask:false,view:"board",lab:{},drawn:"",tab:SC.tab||"practice"});
+  Object.assign(SC,{key:c.slug+"/"+l.pos,ex:null,bm:null,said:true,ask:false,view:"board",lab:{},drawn:"",level:null,moved:false,tab:SC.tab||"practice"});
   Object.assign(T,{msgs:[],conv:null,err:"",note:"",kind:"lesson",lesson:l.n,tutor:c.slug});
   SC.step=Math.min(4,Math.max(0,+scMem("step:"+SC.key)||0));
+  scPull(l,SC.key); scLater(500);
   const k=SC.key, v=(SC.st.state.conversations||[]).filter(x=>x.lesson===l.n&&x.kind!=="question").sort((a,b)=>Date.parse(b.last_at)-Date.parse(a.last_at))[0];
   if(!v) return;
   const m=await sb.from("tutor_messages").select("id,role,body,hidden,fixed,redacted,check_result,created_at").eq("conversation_id",v.id).order("created_at");
@@ -104,9 +148,9 @@ async function scSend(text,key){
     const to=(k.step||0)-1; if(SC.step!==2&&SC.step!==4&&to>=0&&to<3&&!(k.board&&to===2)) SC.step=to;
     if(k.board){ SC.bm=d.reply.id; SC.view="board" }
   }
-  scMem("step:"+at,String(SC.step));
+  SC.moved=true; scPlace(at,SC.step);
   if(scMem("voice")) tutorSpeak(document.createElement("button"),d.reply.id);
-  await scLoad(true); render(); scLogEnd();
+  await scLoad(true); render(); scLogEnd(); const now=scLessonAt(at); SC.rec=null; if(now) scPull(now,at);
   if(k.exercise||k.board) window.scrollTo(0,0);
 }
 function scChat(e){ e.preventDefault(); const b=$("#echo-text"), k=b.dataset.k, v=b.value; if(!v.trim()) return; scKeep(k,""); scSend(v,k) }
@@ -142,7 +186,7 @@ function scExercise(l,list,d,s,label){
     <label class="f">Your answer<textarea rows="4" maxlength="1800" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
     ${s.helper==="request"?`<div><div class="tiles">${SC_REQ.map(([n,f])=>{const on=f(v);return `<div data-req class="${on?"on":""}"><b>${n}</b><span>${on?"Seen":"Not yet"}</span></div>`}).join("")}</div><p class="sub sm">A quick hint while you type. Your teacher makes the real check.</p></div>`
       :`<div><b>A good answer</b><ul class="need">${e.criteria.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`}
-    <div class="row"><button type="button" class="b" onclick="scAnswer('${esc(e.id)}')" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":label}</button><span class="sub sm">Your answer is kept on this device as you type.</span></div>`;
+    <div class="row"><button type="button" class="b" onclick="scAnswer('${esc(e.id)}')" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":label}</button><span class="sub sm" data-saved>${scSaved()}</span></div>`;
 }
 function scBoard(c,l,d){
   const s=(SC.st.steps||{})[l.n]||{}, nm=esc(c.teacher.name), base=l.exercises||[], i=SC.step, bm=SC.bm&&T.msgs.find(x=>x.id===SC.bm&&!x.hidden), b=bm&&bm.check_result&&bm.check_result.board;
@@ -161,8 +205,8 @@ function scBoard(c,l,d){
     return `${drawn}<h2>${pass?"You have it all":miss===1?"Good start. One thing is missing":`Good start. ${miss} things are missing`}</h2>${mine?`<blockquote class="mine">${scQuote(mine,cr)}</blockquote>`:""}${scTicks(cr.map(x=>[x.name,x.met,x.met&&x.quote]))}${k.tip?`<p class="tip"><b>Tip:</b> ${esc(k.tip)}</p>`:""}
       <div class="row">${!pass?`<button type="button" class="b" onclick="scFix('${esc(k.exercise)}',${!base.some(e=>e.id===k.exercise)})">Fix one thing and try again</button>`:more?`<button type="button" class="b" onclick="SC.ex=null;scStep(2)">Next exercise</button>`:`<button type="button" class="b" onclick="SC.ex=null;scStep(4)">Go to Improve</button>`}</div>`;
   }
-  const done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);
-  return `${drawn}<h2>${done?"Lesson complete":"Make it better"}</h2>${done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${s.improve&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
+  const shown=SC.level&&SC.level.status==="shown", done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);
+  return `${drawn}<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>${done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"Your answers show that you understand it.":"To show that it has stayed with you, practise an exercise again with a new answer."} ${s.improve&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
     ${done&&next?`<div><button type="button" class="b" onclick="scPick('${c.slug}',${next.pos})">Open lesson ${next.pos}: ${esc(next.title)}</button></div>`:""}
     ${s.improve?scExercise(l,[s.improve],d,{},done?"Check the extra challenge":"Check my improvement"):!done?`<div><button type="button" class="b" onclick="SC.ex=null;scStep(2)">Go to the exercises</button></div>`:""}
     ${done&&!next&&c.enabled!==false&&c.lessons.every(x=>scLessonDone(x,d))?certBox(c):""}`;
@@ -194,7 +238,7 @@ const scGoals = (l,d) => (l.exercises||[]).map((e,i)=>{ const ok=d.has(l.n+":"+e
 function scSide(c,l,d){
   const t=c.teacher, nm=esc(t.name), s=(SC.st.steps||{})[l.n]||{}, off=scOff()?"disabled":"", k=SC.key+":chat", phone=scNarrow.matches, tab=phone?(SC.view==="teacher"?"ask":"practice"):SC.tab;
   if(tab==="notes"){ const tips=[...new Set(scMarked().map(m=>m.check_result.tip).filter(Boolean))];
-    return `<h3>Notes from this lesson</h3><ul class="need">${scSplit(s.explain||l.summary).concat(tips).map(x=>`<li>${esc(x)}</li>`).join("")}</ul><label class="f">My own note<textarea rows="5" maxlength="2000" oninput="scMem('note:'+SC.key,this.value)">${esc(scMem("note:"+SC.key))}</textarea></label><p class="sub sm">Your own note is kept on this device only.</p>`; }
+    return `<h3>Notes from this lesson</h3><ul class="need">${scSplit(s.explain||l.summary).concat(tips).map(x=>`<li>${esc(x)}</li>`).join("")}</ul><label class="f">My own note<textarea rows="5" maxlength="2000" oninput="scNote(this.value)">${esc(scMem("note:"+SC.key))}</textarea></label><p class="sub sm" data-saved>${scSaved()}</p><p class="sub sm">Your note is private to you.</p>`; }
   if(tab==="ask") return `${phone?`<div class="who">${scFace(t,64)}<div><b>${nm}</b>${SC_AI}</div></div>`:`<h3>Ask ${nm}</h3>`}
     <div id="sc-log" tabindex="0" aria-label="Messages">${T.msgs.length?"":`<p class="sub">Ask anything about this lesson. The board waits for you.</p>`}
       ${T.msgs.map(m=>m.role==="user"?`<div class="me">${esc(m.body)}</div>`:m.hidden?`<p class="sub">This answer was reported and is hidden while a person reviews it.</p>`:`<div><p class="says">${esc(m.body)}</p>${m.check_result&&m.check_result.board?`<button class="mini" type="button" onclick="scAgain('${m.id}')">Show this drawing</button>`:""}${m.fixed?"":`<button class="mini" type="button" onclick="tutorReportOpen('${m.id}')">Report this answer</button>`}</div>`).join("")}
@@ -202,7 +246,8 @@ function scSide(c,l,d){
     <form class="stack" onsubmit="scChat(event)"><label class="f" for="echo-text">Your question</label><textarea id="echo-text" rows="3" maxlength="${scGate().max_input_chars||2000}" data-k="${esc(k)}" oninput="scKeep(this.dataset.k,this.value)" ${off}>${esc(scDraft(k))}</textarea>
       <div class="row nowrap"><button class="b" style="flex:1" ${off}>Send</button>${window.SpeechRecognition||window.webkitSpeechRecognition?`<button type="button" id="echo-mic" class="b g s" aria-label="Speak instead of typing" onclick="tutorListen()" ${off}>🎤</button>`:""}</div></form>
     <p class="sub sm">AI can make mistakes. Check anything important. Do not share personal details.</p>`;
-  const goals=`<h3>In this lesson you will show</h3>${scGoals(l,d)}<p class="sub sm">A tick appears only when your own work shows it. Opening a step does not count.</p>`;
+  const how=SC.level&&{struggling:"Take your time. Ask for another example whenever you like.",partly:"You are getting there.",understands:"You have shown that you understand this."}[SC.level.level];
+  const goals=`<h3>In this lesson you will show</h3>${how?`<p class="sub">${how}</p>`:""}${scGoals(l,d)}<p class="sub sm">A tick appears only when your own work shows it. Opening a step does not count.</p>`;
   return phone?`${SC.step===4&&s.improve?`<h3>Make it better</h3>${scExercise(l,[s.improve],d,{},"Check my improvement")}`:`<h3>Your exercise</h3>${scExercise(l,l.exercises||[],d,s,"Check my answer")}`}${goals}`
     :`${goals}${SC.step===2?"":`<button type="button" class="b g s" onclick="SC.ex=null;scStep(2)">Open the exercises</button>`}`;
 }

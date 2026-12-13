@@ -268,6 +268,64 @@ async function adminTutorLoad(){
   const [r,l]=await Promise.all([sb.rpc("staff_tutor_overview"), sb.rpc("staff_tutor_list")]);
   T.admin = r.error ? {error:r.error.message} : r.data; if(!r.error) T.admin.tutors=l.data||[]; render();
 }
+/* ---------- staff: what a report was about, and who approved each lesson ---------- */
+const tutorDraw = b => b&&window.scDrawing ? `<div class="sc calm" style="background:#fff;border:1px solid #e2d9e9;border-radius:8px;padding:12px;margin:6px 0;min-height:0"><b>On the board: ${esc(b.title||"")}</b>${scDrawing(b)}</div>` : "";
+function reportContext(c){
+  if(!c) return "";
+  const m=c.marking;
+  return `<p class="small"><b>${esc(c.course)}, lesson ${esc(c.pos)}: ${esc(c.title)}</b>${c.step?` · step ${esc(["","Explain","Show","Try","Check","Improve"][c.step]||c.step)}`:""} <br>AI teacher: ${esc(c.teacher)}, version ${esc(c.teacher_version)} · lesson version ${esc(c.version)}</p>
+    ${tutorDraw(c.board)}${m?`<p class="small">Marking of exercise ${esc(m.exercise)}: <b>${m.passed?"passed":"not passed"}</b>. ${(m.criteria||[]).map(k=>`${k.met?"✓":"✗"} ${esc(k.name)}`).join(" · ")}</p>`:""}`;
+}
+const REVIEW_CHECKS = [["accurate","The facts and examples are correct"],["outcome","It says what the student will be able to do, and teaches that"],["exercises","The exercises and marking points test that skill fairly"],["age","It is suitable and safe for the course's age group"],["clear","It is clear and can be followed by all students, including with a screen reader"]];
+/* ---------- the academic office: six departments on the accounts, roles and log that already exist ---------- */
+const OFFICE = [["academic_affairs","Academic Affairs","Curriculum and academic standards",o=>`${o.approved} of ${o.lessons} lessons approved`],["ai_faculty","AI Faculty","Teacher settings and quality",o=>`${o.teachers.length} AI teachers`],
+  ["student_records","Student Records","Progress, grades and competencies",o=>`${o.students} students with marked work`],["quality","Quality Assurance","Reviews, errors and approvals",o=>`${o.open_reports} open reports`],
+  ["admissions","Admissions & Tuition","Enrolment and academic pricing",o=>`${o.enrolled} enrolled. Enrolment is closed`],["examinations","Examinations","Assessments and certification",o=>`${o.certificates} certificates. Exams are not built yet`]];
+async function officeLoad(){ const r=await sb.rpc("staff_school_office"); T.office=r.error?{error:r.error.message}:r.data; render() }
+async function officeDo(f,a,ok){ const r=await sb.rpc(f,a); if(r.error) return toast(r.error.message); toast(ok); officeLoad() }
+async function recordOpen(e){ e.preventDefault(); const f=new FormData(e.target), r=await sb.rpc("staff_student_record",{p_email:f.get("email"),p_tutor:f.get("tutor"),p_reason:f.get("reason")}); if(r.error) return toast(r.error.message); T.record={who:f.get("email"),data:r.data}; render() }
+function officeBox(){
+  const head=`<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Seastack AI School: academic office</h3>`;
+  if(!T.office){ officeLoad(); return head+`<p class="small muted">Loading…</p></div>` }
+  const o=T.office; if(o.error) return head+`<div class="notice">${esc(o.error)}</div></div>`;
+  const $$=v=>"$"+Number(v||0).toFixed(2);
+  return head+`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">${OFFICE.map(([k,n,w,f])=>`<div style="border:1px solid #e2d9e9;border-radius:10px;padding:12px"><b>${n}</b><p class="small muted" style="margin:2px 0">${w}</p><p class="small" style="margin:0">${f(o)}</p></div>`).join("")}</div>
+    ${o.mine.includes("student_records")?`<h4 style="margin:16px 0 6px">Open a student's record</h4><form onsubmit="recordOpen(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+      <label class="field" style="margin:0">Student email<input name="email" type="email" required></label>
+      <label class="field" style="margin:0">Course<select name="tutor">${o.teachers.map(t=>`<option value="${esc(t.slug)}">${esc(t.subject)}</option>`).join("")}</select></label>
+      <label class="field" style="margin:0">Reason (saved in the log)<input name="reason" required minlength="5" maxlength="300"></label><button class="btn sm">Open</button></form>
+      ${T.record?`<div class="sc calm" style="background:#fff;border:1px solid #e2d9e9;border-radius:8px;padding:12px;margin-top:10px;min-height:0"><p><b>${esc(T.record.who)}</b>, ${esc(T.record.data.course)} <button class="btn ghost sm" onclick="T.record=null;render()">Close</button></p>${scRecordView(T.record.data)}</div>`:""}`:""}
+    ${A.boss?`<h4 style="margin:16px 0 6px">Monthly AI limit for each teacher</h4><p class="small muted">Empty means no limit of its own. The institution's budget always applies.</p>
+      ${o.teachers.map(t=>`<form onsubmit="event.preventDefault();const v=this.b.value.trim();officeDo('boss_tutor_budget',{p_slug:'${esc(t.slug)}',p_amount:v===''?null:+v},'Saved')" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0"><label class="small" style="min-width:170px" for="bt-${esc(t.slug)}">${esc(t.name)}: ${$$(t.spent)} used</label><input id="bt-${esc(t.slug)}" name="b" type="number" min="0" step="0.01" value="${t.budget??""}" style="width:110px"><button class="btn ghost sm">Save</button></form>`).join("")}
+      <h4 style="margin:16px 0 6px">Who works in each department</h4>${(o.staff||[]).map(p=>p.role==="boss"?`<p class="small">${esc(p.email)}: admin boss, every department</p>`:`<div class="small" style="padding:6px 0"><b>${esc(p.email)}</b><div style="display:flex;gap:6px 14px;flex-wrap:wrap">${OFFICE.map(([k,n])=>`<label><input type="checkbox" ${p.departments.includes(k)?"checked":""} onchange="officeDo('boss_school_role',{p_email:'${esc(p.email)}',p_department:'${k}',p_add:this.checked},'Saved')"> ${n}</label>`).join("")}</div></div>`).join("")}`:""}</div>`;
+}
+async function reviewLoad(){ const r=await sb.rpc("staff_lesson_reviews"); T.reviews=r.error?{error:r.error.message}:(r.data||[]); render() }
+async function reviewSave(e){
+  e.preventDefault(); const f=new FormData(e.target), l=T.reviews.find(x=>x.n===T.reviewing);
+  const r=await sb.rpc("boss_lesson_review",{p_lesson:l.n,p_version:l.version,p:{reviewer:f.get("reviewer"),qualification:f.get("qualification"),on:f.get("on"),decision:f.get("decision"),notes:f.get("notes"),checks:f.getAll("checks")}});
+  if(r.error) return toast(r.error.message); T.reviewing=null; toast("Review saved"); reviewLoad();
+}
+function reviewBox(){
+  const head=`<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Lesson approval</h3>`;
+  if(!T.reviews){ reviewLoad(); return head+`<p class="small muted">Loading…</p></div>` }
+  if(T.reviews.error) return head+`<div class="notice">${esc(T.reviews.error)}</div></div>`;
+  const now=l=>{ const r=l.reviews[0]; return !r?["Not reviewed",""]:r.version!==l.version?["Changed since review","bad"]:r.decision==="approved"?["Approved","ok"]:["Changes asked for","bad"] };
+  const courses=[...new Set(T.reviews.map(l=>l.tutor))];
+  return head+`<p class="small muted">Every lesson needs a qualified person's approval before students pay for it. Approval belongs to the exact text of the lesson: if the lesson changes, it has to be reviewed again. Reviews are never edited or deleted.</p>
+    ${courses.map(c=>{ const a=T.reviews.filter(l=>l.tutor===c), ok=a.filter(l=>now(l)[0]==="Approved").length;
+      return `<details ${a.some(l=>l.n===T.reviewing)||courses.length===1?"open":""}><summary style="min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer"><b>${esc(a[0].course)}</b> <span class="small muted">${esc(a[0].teacher)} · ${ok} of ${a.length} approved</span></summary>
+      ${a.map(l=>{ const [t,k]=now(l), r=l.reviews[0]; return `<div style="border-top:1px solid #e2d9e9;padding:10px 0"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span>${l.pos}. ${esc(l.title)}</span><span class="tag ${k}">${t}</span><a class="small" href="#/classroom/${esc(c)}/${l.pos}">Open the lesson</a>${A.boss?`<button class="btn ghost sm" onclick="T.reviewing=${T.reviewing===l.n?"null":l.n};render()">${T.reviewing===l.n?"Close":"Record a review"}</button>`:""}</div>
+        ${r?`<p class="small muted">${r.decision==="approved"?"Approved":"Changes asked for"} by ${esc(r.reviewer)} (${esc(r.qualification)}), ${esc(r.on)}${r.notes?`: ${esc(r.notes)}`:""}</p>`:""}
+        ${T.reviewing===l.n?`<form onsubmit="reviewSave(event)" style="display:grid;gap:10px;max-width:640px;margin-top:8px">
+          <p class="small">Record only a review that a real, qualified person has done.</p>
+          <label class="field" style="margin:0">Reviewer's full name<input name="reviewer" required minlength="2" maxlength="80"></label>
+          <label class="field" style="margin:0">Their qualification for this subject<input name="qualification" required minlength="2" maxlength="200"></label>
+          <label class="field" style="margin:0">Date of the review<input name="on" type="date" required></label>
+          ${REVIEW_CHECKS.map(([v,x])=>`<label class="small" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="checks" value="${v}"> ${x}</label>`).join("")}
+          <label class="field" style="margin:0">Notes<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+          <label class="field" style="margin:0">Decision<select name="decision"><option value="changes">Changes needed</option><option value="approved">Approved</option></select></label>
+          <button class="btn sm" style="justify-self:start">Save review</button></form>`:""}</div>` }).join("")}</details>` }).join("")}</div>`;
+}
 async function adminTutorSet(p){ const r=await sb.rpc("boss_tutor_settings",{p}); if(r.error) return toast(r.error.message); toast("Saved"); adminTutorLoad() }
 async function adminTutorTester(e, add, email){
   e && e.preventDefault(); const em=email || $("#tt-email").value;
@@ -299,17 +357,20 @@ function adminTutor(){
         <p class="small muted">${a.messages_month} learner messages from ${a.learners_month} people. The AI teachers pause themselves at 100%; admins get an alert at 80%. The spend limit in the Anthropic Console is the second lock.</p>
         ${a.top.length?`<table class="small" style="width:100%"><thead><tr><th>Top users</th><th>Messages</th><th>Cost</th></tr></thead><tbody>${a.top.map(t=>`<tr><td>${esc(t.name)}</td><td>${t.messages}</td><td>${money(t.cost)}</td></tr>`).join("")}</tbody></table>`:""}</div>
       <div class="box"><h3 style="margin-top:0">Settings ${A.boss?"":"(admin boss only)"}</h3>
-        <p class="small">Model: <b>${esc(s.model)}</b> · ${s.daily_cap} messages a day, ${s.monthly_cap} a month per person · answers up to ${s.max_output_tokens} tokens</p>
+        <p class="small">Model: <b>${esc(s.model)}</b> · Students: ${s.daily_cap} messages a day, ${s.monthly_cap} a month · Staff: ${s.staff_daily_cap} a day, ${s.staff_monthly_cap} a month · answers up to ${s.max_output_tokens} tokens</p>
         ${A.boss?`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
           <div class="field" style="margin:0"><label for="ts-model">Model</label><select id="ts-model">${["claude-sonnet-5-5","claude-haiku-5-5","claude-opus-5-5"].map(m=>`<option ${m===s.model?"selected":""}>${m}</option>`).join("")}</select></div>
-          <div class="field" style="margin:0"><label for="ts-budget">Monthly budget ($)</label><input id="ts-budget" type="number" min="0" value="${s.monthly_budget_usd}" style="width:110px"></div>
-          <div class="field" style="margin:0"><label for="ts-day">Per day</label><input id="ts-day" type="number" min="0" value="${s.daily_cap}" style="width:80px"></div>
-          <div class="field" style="margin:0"><label for="ts-month">Per month</label><input id="ts-month" type="number" min="0" value="${s.monthly_cap}" style="width:90px"></div>
-          <button class="btn sm" onclick="adminTutorSet({model:$('#ts-model').value, monthly_budget_usd:$('#ts-budget').value, daily_cap:$('#ts-day').value, monthly_cap:$('#ts-month').value})">Save</button></div>
+          <div class="field" style="margin:0"><label for="ts-budget">Institution, monthly ($)</label><input id="ts-budget" type="number" min="0" value="${s.monthly_budget_usd}" style="width:110px"></div>
+          <div class="field" style="margin:0"><label for="ts-day">Student, a day</label><input id="ts-day" type="number" min="0" value="${s.daily_cap}" style="width:80px"></div>
+          <div class="field" style="margin:0"><label for="ts-month">Student, a month</label><input id="ts-month" type="number" min="0" value="${s.monthly_cap}" style="width:90px"></div>
+          ${[["ts-sday","Staff, a day",s.staff_daily_cap,""],["ts-smonth","Staff, a month",s.staff_monthly_cap,""],["ts-stb","All students, monthly ($)",s.student_budget_usd??"","No limit"],["ts-sfb","All staff, monthly ($)",s.staff_budget_usd??"","No limit"]].map(([i,n,v,h])=>`<div class="field" style="margin:0"><label for="${i}">${n}</label><input id="${i}" type="number" min="0" value="${v}" placeholder="${h}" style="width:110px"></div>`).join("")}
+          <button class="btn sm" onclick="adminTutorSet({model:$('#ts-model').value, monthly_budget_usd:$('#ts-budget').value, daily_cap:$('#ts-day').value, monthly_cap:$('#ts-month').value, staff_daily_cap:$('#ts-sday').value, staff_monthly_cap:$('#ts-smonth').value, student_budget_usd:$('#ts-stb').value, staff_budget_usd:$('#ts-sfb').value})">Save</button></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
             <button class="btn ghost sm" onclick="adminTutorSet({paused:${!s.paused}})">${s.paused?"Restart the AI teachers":"Pause all AI teachers"}</button>
             <button class="btn ghost sm" onclick="if(confirm('${s.enabled?"Close the AI teachers to the public again?":"Open the enabled AI teachers to every eligible learner? Check the safety review and the lawyer items first."}'))adminTutorSet({enabled:${!s.enabled}})">${s.enabled?"Close to the public":"Open to everyone"}</button></div>`:""}
       </div></div>
+    ${officeBox()}
+    ${reviewBox()}
     ${costReportBox()}
     ${tutorEditorBox()}
     <div class="box" style="margin-top:16px"><h3 style="margin-top:0">Testers (${a.testers.length})</h3>
@@ -322,11 +383,12 @@ function adminTutor(){
         <div>${r.kind==="urgent"?`<span class="tag bad">URGENT</span>`:r.kind==="safety"?`<span class="tag bad">Safety flag</span>`:`<span class="tag group">Report: ${esc(r.reason)}</span>`} <span class="small muted">${fmtDay(new Date(r.created_at))} · ${esc(r.reporter)}</span> ${r.status==="resolved"?`<span class="tag ok">${esc(OUT[r.outcome]||r.outcome)}</span>`:""}</div>
         ${r.details?`<div class="small">Learner's note: ${esc(r.details)}</div>`:""}
         <div class="small" style="background:#f9f4fb;padding:8px;border-radius:8px;margin:6px 0;white-space:pre-wrap">${esc((r.answer_copy||"").slice(0,600))}</div>
+        ${reportContext(r.context)}
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${r.conversation_id?`<button class="btn ghost sm" onclick="adminTutorRead('${r.conversation_id}')">Open the chat</button>`:""}
         ${r.status==="open"?`<select id="to-${r.id}">${Object.entries(OUT).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select><input id="tn-${r.id}" placeholder="Note (optional)" maxlength="1000"><button class="btn sm" onclick="adminTutorResolve('${r.id}')">Close report</button>`:""}</div></div>`).join("")
       :`<p class="small muted">No reports.</p>`}</div>
     ${T.read?`<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Chat, lesson ${T.read.lesson} ${T.read.flagged?`<span class="tag bad">${esc(T.read.flagged)}</span>`:""} <button class="btn ghost sm" onclick="T.read=null;render()">Close</button></h3>
-      <div style="display:flex;flex-direction:column;gap:8px">${T.read.messages.map(m=>`<div class="small" style="padding:8px;border-radius:8px;background:${m.role==="user"?"#eee7fc":"#fff"};border:1px solid #e2d9e9;white-space:pre-wrap"><b>${m.role==="user"?"Learner":"Echo"+(m.fixed?" (fixed text)":"")}</b>${m.hidden?" · hidden after report":""}${m.redacted?" · details removed":""} · ${fmtDay(new Date(m.at))} ${fmtTime(new Date(m.at))}<br>${esc(m.body)}</div>`).join("")}</div></div>`:""}
+      <div style="display:flex;flex-direction:column;gap:8px">${T.read.messages.map(m=>`<div class="small" style="padding:8px;border-radius:8px;background:${m.role==="user"?"#eee7fc":"#fff"};border:1px solid #e2d9e9;white-space:pre-wrap"><b>${m.role==="user"?"Learner":"Echo"+(m.fixed?" (fixed text)":"")}</b>${m.hidden?" · hidden after report":""}${m.redacted?" · details removed":""} · ${fmtDay(new Date(m.at))} ${fmtTime(new Date(m.at))}<br>${esc(m.body)}</div>${tutorDraw((m.check||{}).board)}`).join("")}</div></div>`:""}
   </div>`;
 }
 

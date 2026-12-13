@@ -71,17 +71,24 @@ Use the exercises as the practice steps of your lesson plan, in order, skipping 
 
 ${BOARD_RULES}
 
+HOW THE LEARNER IS DOING: the lesson notes may say how this learner has done so far. Change how you teach to fit:
+- struggling: change the approach. Use a new everyday example, one small idea and one easy question. Do not send them back to the same exercise until they have answered an easy question.
+- partly: say what is right, then work only on the part they missed.
+- understands: do not explain again what they have shown. Move on, or offer a harder case.
+Set "learner" to "lost" when this message shows they do not follow you (they say so, guess, or answer something unrelated), "ready" when it shows they understand, otherwise "unclear". Never tell the learner their level and never call them slow or weak.
+
 OUTPUT: reply only in the JSON format required. "reply" is what the learner reads (plain text, no markdown headings).`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "step", "board", "check", "concern"],
+  required: ["reply", "step", "board", "check", "concern", "learner"],
   properties: {
     reply: { type: "string" },
     step: { type: "integer", enum: [1, 2, 3, 4, 5] },
     board: BOARD_SCHEMA,
     concern: { type: "boolean" },
+    learner: { type: "string", enum: ["lost", "unclear", "ready"] },
     check: {
       anyOf: [
         { type: "null" },
@@ -111,6 +118,9 @@ const SCHEMA = {
 
 type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean };
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
+
+// the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
+const ENGINE = "2026-12-13b";
 
 const FALLBACK_REFUSAL = "I can't help with that here. Let's get back to the lesson: want to try the next exercise?";
 
@@ -184,8 +194,8 @@ Deno.serve(async (req: Request) => {
   const note = changed ? "Please don't share personal details here. I've removed them." : null;
 
   // the drawing is kept with the reply, beside any marking, so a saved lesson comes back as it was
-  const finish = async (reply: string, fixed: boolean, marked: unknown, model: string | null, u?: Anthropic.Usage, board?: unknown, step?: number) => {
-    const check = marked || board || step ? { ...(marked as object || {}), ...(board ? { board } : {}), ...(step ? { step } : {}) } : null;
+  const finish = async (reply: string, fixed: boolean, marked: unknown, model: string | null, u?: Anthropic.Usage, board?: unknown, step?: number, learner?: string) => {
+    const check = marked || board || step ? { ...(marked as object || {}), ...(board ? { board } : {}), ...(step ? { step } : {}), engine: ENGINE, ...(step && learner ? { learner } : {}) } : null;
     const { data: f } = await db.rpc("tutor_finish", {
       p_uid: uid, p_conv: conv, p_body: reply, p_fixed: fixed, p_check: check ?? null, p_model: model,
       p_in: u?.input_tokens ?? 0, p_out: u?.output_tokens ?? 0,
@@ -209,6 +219,9 @@ Deno.serve(async (req: Request) => {
   const st = lesson.steps || {};
   const exercises = [...lesson.exercises, ...(st.improve ? [{ ...st.improve, extra: true }] : [])];
   const passed: string[] = b.passed || [];
+  // kept by the database from marked work (trigger tutor_levels_update); a lesson without a record teaches as before
+  const { data: lv } = b.kind === "question" ? { data: null } : await db.from("tutor_levels").select("level,misses,weak").eq("user_id", uid).eq("lesson", lesson.n).maybeSingle();
+  const doing = lv ? `How this learner is doing in this lesson: ${lv.level}${lv.misses > 1 ? `, ${lv.misses} misses in a row` : ""}${(lv.weak || []).length ? `. Missed last time: ${lv.weak.join("; ")}` : ""}\n` : "";
   const lessonText = b.kind === "question" ? `OPEN QUESTION CHAT (any-time course). The learner may ask anything about this course's subject.
 Answer briefly and clearly. If a lesson covers the topic, name it. Stay inside your one job and all the rules above. Set "check" to null.
 Course outline:
@@ -218,7 +231,7 @@ ${outline}
 CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 ${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
-Exercises (id, task, criteria):
+${doing}Exercises (id, task, criteria):
 ${exercises.map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`;
 
@@ -245,7 +258,7 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     } as Anthropic.MessageCreateParamsNonStreaming);
     if (res.stop_reason === "refusal") return await finish(FALLBACK_REFUSAL, true, null, res.model, res.usage);
     const t = res.content.find((c) => c.type === "text");
-    let parsed: { reply?: string; step?: number; board?: unknown; check?: unknown; concern?: boolean } = {};
+    let parsed: { reply?: string; step?: number; board?: unknown; check?: unknown; concern?: boolean; learner?: string } = {};
     try { parsed = JSON.parse(t && t.type === "text" ? t.text : "{}"); } catch (_e) { /* cut off: fall through */ }
     const reply = (parsed.reply || "").trim() || "Sorry, I lost my train of thought. Could you say that again?";
     if (parsed.concern) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
@@ -253,7 +266,7 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     const check = lessonChat ? cleanCheck(parsed.check, exercises, text.replace(/^Exercise \w+\. My answer:\n/, "")) : null;
     const board = check ? null : cleanBoard(parsed.board);
     if (parsed.board && !check && !board) console.error("board dropped", JSON.stringify(parsed.board).slice(0, 400));
-    return await finish(reply, false, check, res.model, res.usage, board, lessonChat ? parsed.step : undefined);
+    return await finish(reply, false, check, res.model, res.usage, board, lessonChat ? parsed.step : undefined, parsed.learner);
   } catch (e) {
     console.error("claude error", e instanceof Error ? e.message : e, `(key length ${key.length}, starts like an API key: ${key.startsWith("sk-ant-api")})`);
     return await finish("I couldn't answer just now. Please try again in a minute.", true, null, null);
