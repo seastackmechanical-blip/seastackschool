@@ -4,7 +4,7 @@
    #/room/<teacher>/<family>[/<child>], #/board/<class>/<time>.
    HIDDEN: only staff and the accounts the boss adds see these pages (market_state in the database). Every rule is enforced in the database.
    Nothing from Seastack AI School applies here: the teacher decides the goals, the work, the marks, the pass mark and the tries. */
-const MK_ROUTES = ["learn","find-teacher","find-school","meet-school","my-school","my-hours","how-order","meet","rooms","room","board"];
+const MK_ROUTES = ["learn","find-teacher","find-school","meet-school","my-school","my-hours","how-order","meet","rooms","room","board","files"];
 var MK = { st:null, who:"", f:null, sched:{}, spage:{}, office:null, hours:null, d:{}, tab:"work", room:null, rooms:null, b:null, pick:null };
 
 const MK_F = {q:"",subject:"",max:"",lang:"",age:"",kind:"",place:"",day:"",sort:"best",trial:false,soon:false,qual:false}; MK.f={...MK_F}; MK.sf={q:"",subject:""};
@@ -41,7 +41,7 @@ async function mkLoad(){
   MK.loading=true; const r=await sb.rpc("market_state"), [m,p]=r.data&&r.data.on?await Promise.all([sb.rpc("market_teachers"),sb.rpc("market_schools")]):[{},{}]; MK.loading=false; MK.st=r.data||{on:false}; MK.sched={}; (m.data||[]).forEach(x=>MK.sched[x.id]=x); MK.spage={}; (p.data||[]).forEach(x=>MK.spage[x.id]=x); if(MK_ROUTES.includes(routeName())) render();
 }
 const mkHead = (on="") => `<div class="hidden-note">Hidden: only staff and invited test accounts can see this.</div><header class="top2"><div><a class="brand" href="#/learn"><img src="app/icon-192.png" width="38" height="38" alt="" onerror="this.remove()">SeastackSchool</a>
-  <nav aria-label="Marketplace">${[["learn","Learn"],["find-teacher","Teachers"],["find-school","Schools"],...(mkSchool()?[["my-school","My school"]]:[]),["rooms",A.teacher||A.school?"My students":"My teachers"],...(A.teacher?[["my-hours","My hours"]]:[]),["messages","Messages"]].map(([r,t])=>`<a href="#/${r}" ${r===on?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div></header>`;
+  <nav aria-label="Marketplace">${[["learn","Learn"],["find-teacher","Teachers"],["find-school","Schools"],...(mkSchool()?[["my-school","My school"]]:[]),["rooms",A.teacher||A.school?"My students":"My teachers"],["files","Files"],...(A.teacher?[["my-hours","My hours"]]:[]),["messages","Messages"]].map(([r,t])=>`<a href="#/${r}" ${r===on?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div></header>`;
 const mkPage = (on,body) => `<div class="sc mk">${mkHead(on)}${body}</div>`;
 const mkSay = (h,t,b="") => mkPage("",`<section class="band"><div class="in"><div class="stack"><h2>${h}</h2><p class="big sub">${t}</p><div class="row">${b}</div></div></div></section>`);
 
@@ -171,6 +171,41 @@ function mkOffice(){
   <div class="tabs2"><div role="tablist">${tabs.map(([k,h])=>`<button role="tab" aria-selected="${t===k}" onclick="MK.otab='${k}';render()">${h}</button>`).join("")}</div></div><section class="band sand tight"><div class="in">${body}</div></section>`);
 }
 async function mkPageSave(){ if(MK.office.p.courses.some(c=>!c.name.trim())) return toast("Give every course a name, or remove it"); if(await mkDo("school_page_save",{p:MK.office.p},"School page saved")){ const t=MK.otab; MK.office=null; await mkLoad(); MK.otab=t } }
+
+/* ---------- lesson files: the teacher's private library, shared class by class ----------
+   Stored privately. Only PDF and pictures, 10 MB each. A family opens a file only while it has a booked lesson in a class the file is shared with. */
+const MK_FTYPES = {"application/pdf":"PDF","image/jpeg":"Picture","image/png":"Picture","image/webp":"Picture"}, mkSize = b => b<1048576?Math.max(1,Math.round(b/1024))+" KB":(b/1048576).toFixed(1)+" MB";
+// the first bytes must be what the type says: a renamed program is refused before it is sent
+async function mkFileReal(f){ const b=new Uint8Array(await f.slice(0,12).arrayBuffer()), s=String.fromCharCode(...b); return f.type==="application/pdf"?s.startsWith("%PDF"):f.type==="image/jpeg"?b[0]===0xFF&&b[1]===0xD8&&b[2]===0xFF:f.type==="image/png"?s.startsWith("\x89PNG"):f.type==="image/webp"?s.startsWith("RIFF")&&s.slice(8,12)==="WEBP":false }
+async function mkFilesLoad(){ const T=!!A.teacher; MK.files={T}; const r=await sb.rpc(T?"lesson_files_mine":"lesson_files_for_me"); if(T!==!!A.teacher) return; MK.files=r.error?{T,err:r.error.message}:T?{...r.data,T}:{T,list:r.data||[]}; if(routeName()==="files") render() }
+async function mkFileUp(){
+  const el=$("#mkfile"), f=el&&el.files[0], L=MK.files; if(!f) return toast("Choose a file first");
+  if(!MK_FTYPES[f.type]) return toast("Upload a PDF, JPG, PNG or WEBP file"); if(f.size>L.max_file) return toast("That file is larger than 10 MB"); if(!f.size) return toast("That file is empty");
+  if(L.files.length>=L.max_files||L.used+f.size>L.max_bytes) return toast("Your library is full. Remove a file first.");
+  if(!(await mkFileReal(f))) return toast("This file is not what its name says. It was not uploaded.");
+  MK.fbusy=true; render(); const path=A.user.id+"/"+Date.now()+"-"+f.name.replace(/[^A-Za-z0-9._-]/g,"_").slice(-80), st=sb.storage.from("lesson-files"), up=await st.upload(path,f,{contentType:f.type});
+  if(up.error){ MK.fbusy=false; toast(up.error.message); return render() }
+  const r=await sb.rpc("lesson_file_add",{p_path:path,p_name:(MK.d.fname||"").trim()||f.name.replace(/\.[A-Za-z0-9]+$/,""),p_folder:(MK.d.ffolder||"").trim()});
+  MK.fbusy=false; if(r.error){ await st.remove([path]); toast(r.error.message); return render() } MK.d.fname=""; toast("File added. It is not shared with anyone yet."); mkFilesLoad();
+}
+async function mkFileOpen(path){ const r=await sb.storage.from("lesson-files").createSignedUrl(path,120); if(r.error||!r.data) return toast("This file is not open to you"); window.open(r.data.signedUrl,"_blank","noopener") }
+async function mkFileShare(id,cls,on){ if(await mkDo("lesson_file_share",{p_file:id,p_class:cls,p_on:on},on?"Shared with this class":"No longer shared with this class")){ const f=MK.files.files.find(x=>x.id===id); f.classes=on?[...f.classes,cls]:f.classes.filter(c=>c!==cls) } render() }
+async function mkFileGone(id){ const r=await sb.rpc("lesson_file_remove",{p_file:id}); if(r.error) return toast(r.error.message); await sb.storage.from("lesson-files").remove([r.data]); MK.fdel=null; toast("File removed"); mkFilesLoad() }
+function mkFiles(){
+  if(!A.user) return mkSay("Sign in first","Lesson files are in your account.",`<a class="b" href="#/account">Sign in</a>`);
+  const T=!!A.teacher; if(!MK.files||MK.files.T!==T) mkFilesLoad(); const L=MK.files, head=(h,p)=>`<section class="band night tight"><div class="in"><div class="stack"><h1>${h}</h1><p class="big sub">${p}</p></div></div></section>`;
+  if(!T) return mkPage("files",head("Files from my teachers","Worksheets and notes your teachers shared with your classes.")+`<section class="band sand tight"><div class="in">${L.err?`<p class="note">${esc(L.err)}</p>`:!L.list?"<p>Loading…</p>":L.list.length?`<div class="card stack">${L.list.map(f=>`<div class="line2"><div><b>${esc(f.name)}</b><p class="sub sm">${esc(f.class)}, from ${esc(f.teacher)}. ${MK_FTYPES[f.mime]}, ${mkSize(f.size)}</p></div><button class="b g s" onclick="mkFileOpen('${esc(f.path)}')">Open</button></div>`).join("")}</div>`:`<div class="card stack"><h3>No files yet</h3><p class="sub">When a teacher shares a file with a class you have booked, it appears here.</p></div>`}</div></section>`);
+  if(L.err) return mkPage("files",head("Lesson files","Your own teaching materials.")+`<section class="band sand tight"><div class="in"><p class="note">${esc(L.err)}</p></div></section>`);
+  if(!L.files) return mkPage("files",head("Lesson files","Your own teaching materials.")+`<section class="band sand tight"><div class="in"><p>Loading…</p></div></section>`);
+  const folders=[...new Set(L.files.map(f=>f.folder))].sort();
+  return mkPage("files",head("Lesson files","Keep your worksheets and notes here, and use them again with any class. You choose who sees each file.")+`<section class="band sand tight"><div class="in">
+    <div class="card stack"><h3>Add a file</h3><p class="sub sm">PDF, JPG, PNG or WEBP, up to 10 MB. A new file is private until you share it. Used: ${mkSize(L.used)} of 500 MB, ${L.files.length} of ${L.max_files} files.</p>
+      <label class="f">File<input type="file" id="mkfile" accept="application/pdf,image/jpeg,image/png,image/webp"></label><label class="f">Name students will see${mkIn("fname","For example: Fractions worksheet 1","input",'maxlength="120"')}</label><label class="f">Folder (optional)${mkIn("ffolder","For example: Week 1","input",'maxlength="60" list="mkfolders"')}</label><datalist id="mkfolders">${folders.filter(Boolean).map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
+      <div><button class="b s" onclick="mkFileUp()" ${MK.fbusy?"disabled":""}>${MK.fbusy?"Uploading…":"Add file"}</button></div></div>
+    ${L.files.length?folders.map(fo=>`<div class="card stack"><h3>${esc(fo||"No folder")}</h3>${L.files.filter(f=>f.folder===fo).map(f=>`<div class="stack" style="gap:6px;padding:10px 0;border-top:1px solid rgba(23,18,58,.1)"><div class="line2"><div><b>${esc(f.name)}</b><p class="sub sm">${MK_FTYPES[f.mime]}, ${mkSize(f.size)}. ${f.classes.length?"Shared with "+f.classes.length+(f.classes.length===1?" class":" classes"):"Private: only you see it"}</p></div><div class="row"><button class="b g s" onclick="mkFileOpen('${esc(f.path)}')">Open</button>${MK.fdel===f.id?`<button class="b s" onclick="mkFileGone('${f.id}')">Yes, remove</button><button class="b g s" onclick="MK.fdel=null;render()">Keep</button>`:`<button class="b g s" onclick="MK.fdel='${f.id}';render()">Remove</button>`}</div></div>
+      ${L.classes.length?`<div class="row" role="group" aria-label="Share ${esc(f.name)} with">${L.classes.map(c=>`<label class="sm" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" ${f.classes.includes(c.id)?"checked":""} onchange="mkFileShare('${f.id}','${c.id}',this.checked)">${esc(c.title)}</label>`).join("")}</div>`:`<p class="sub sm">Add a class first, then you can share this file with it.</p>`}</div>`).join("")}</div>`).join(""):`<div class="card stack"><h3>No files yet</h3><p class="sub">Add your first worksheet above.</p></div>`}
+    <p class="sub sm">Students open a shared file only while they have a booked lesson in that class. SeastackSchool staff cannot open your files.</p></div></section>`);
+}
 
 /* ---------- the teacher's own hours ---------- */
 const mkClock = m => `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`, mkMin = v => v==="24:00"?1440:(+v.slice(0,2))*60+(+v.slice(3,5));
@@ -359,7 +394,7 @@ function mkView(){
   if(MK.who!==who){ MK.who=who; MK.st=null; MK.sched={}; MK.office=MK.hours=MK.rooms=MK.room=MK.b=MK.pick=null; MK.d={} }
   if(!A.ready||!MK.st){ if(A.ready&&!MK.loading) mkLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
   if(!MK.st.on) return `<div class="sc"><section class="band"><div class="in"><div class="stack"><h2>This page is not open yet</h2><p class="big sub">New tools for teachers are being prepared.</p><div><a class="b" href="#/">Go to the home page</a></div></div></div></section></div>`;
-  return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="my-school"?mkOffice():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):mkFind();
+  return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="my-school"?mkOffice():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):r==="files"?mkFiles():mkFind();
 }
 const mkPrevRender = render;
 render = function(){
