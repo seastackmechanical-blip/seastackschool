@@ -17,8 +17,22 @@ window.SC_PREVIEW = true;
   // the practice "account": kept in this browser, so a second copy with other device storage can read it
   const work = () => JSON.parse(localStorage.getItem("mock-account")||"{}");
   const ctx = {course:"AI conversation",teacher:"Echo",slug:"echo",lesson:2,pos:2,title:"Practice lesson",version:"abc123",teacher_version:"t1 / engine e1 / practice",step:2,model:"x",asked:"Show me another example",board:{kind:"compare",title:"Practice drawing",rows:DRAW.compare,mark:[]}};
-  const REC = {course:"Practice course",skills:[{title:"Start well",lessons:5,completed:3,shown:2},{title:"Use it safely",lessons:3,completed:3,shown:3}],strengths:["Use it safely"],improve:[{lesson:4,title:"Practice lesson",points:["Gives a length"]}],lessons:[],history:[{lesson:4,exercise:"4a",extra:false,passed:false,met:2,points:3,at:"2026-12-13T10:00:00Z"}]};
+  const REC = {course:"Practice course",skills:[{title:"Start well",lessons:5,completed:3,shown:2},{title:"Use it safely",lessons:3,completed:3,shown:3}],strengths:["Use it safely"],improve:[{lesson:4,title:"Practice lesson",points:["Gives a length"]}],lessons:[],history:[{lesson:4,id:"t1",exercise:"4a",extra:false,passed:false,met:2,points:3,at:"2026-12-13T10:00:00Z"}]};
+  // a practice examination, written for this preview only. It is not a real question.
+  const SK=[{code:"a",name:"Sample skill one",can_do:"The student can do a sample thing.",lessons:[1,2]},{code:"b",name:"Sample skill two",can_do:"The student can do another sample thing.",lessons:[3]}];
+  const Q=["Sample question one. Write anything.","Sample question two. Write anything."]; let exam=null; const papers=[];
+  const paper=s=>({id:s.id,tutor:"echo",kind:s.kind,practice:true,status:s.status,deadline:s.deadline,left:Math.max(0,Math.round((s.deadline-Date.now())/1000)),appeal_until:Date.now()+864e5,result:s.result||null,answers:s.answers});
+  const marks=ok=>[{name:"Sample point one",met:true},{name:"Sample point two",met:ok}];
+  const OPEN={id:"p9",course:"AI conversation",kind:"exam",practice:true,result:{score:68},answers:[{id:"z1",pos:3,task:Q[0],note:"Sample note",answer:"Sample answer",marks:marks(false),ai:[{first:true,second:true},{first:false,second:true}]}]};
   const MOCK = {
+    exam_state:()=>({ready:true,open:false,staff:key==="staff",lessons_done:false,rules:{pass_mark:70,min_per_skill:50,time_limit_min:120,retake_wait_days:7,max_attempts:2,project_required:true,project_pass_mark:100,project_days:90,appeal_days:30,questions:2},skills:SK,certificate:{ready:false,conditions:[{label:"Pass every exercise in all lessons",ok:false},{label:"Pass the final examination",ok:false}]},projects:[{code:"x",task:"Sample project",criteria:["Sample point"]}],sittings:papers.map(s=>({id:s.id,kind:s.kind,practice:true,status:s.status,decided_at:Date.now(),result:s.result||null}))}),
+    exam_start:a=>{ exam={id:"s"+(papers.length+1),kind:a.p_kind,status:"open",deadline:Date.now()+(window.SC_SECONDS||7200)*1000,answers:(a.p_kind==="exam"?Q:["Sample project"]).map((task,i)=>({id:"a"+i,pos:i+1,task,points:2,answer:"",criteria:a.p_kind==="exam"?null:["Sample point"],marks:null,corrected:false,appeal:null}))}; papers.unshift(exam); return exam.id },
+    exam_paper:a=>copy(paper(papers.find(s=>s.id===a.p_sitting))), exam_save:a=>{ papers.find(s=>s.id===a.p_sitting).answers[a.p_pos-1].answer=a.p_answer; return null }, exam_submit:a=>{ papers.find(s=>s.id===a.p_sitting).status="marking"; return null },
+    grade_appeal:a=>{ papers.forEach(s=>s.answers.forEach(x=>{ if(x.id===a.p_target) x.appeal={status:"open"} })); return null }, tutor_forget:()=>null,
+    my_transcript:()=>({courses:[{course:"AI conversation",teacher:"Echo",studied_version:"abc123",lessons:20,completed:6,shown:5,results:[{kind:"exam",practice:true,on:Date.now(),score:75,decision:"pass",skills:[{name:"Sample skill one",pct:75}]}],certificate:null}]}),
+    staff_exam_office:()=>({courses:[{slug:"echo",subject:"AI conversation",teacher:"Echo",open:false,pass_mark:70,min_per_skill:50,time_limit_min:120,questions_per_skill:2,retake_wait_days:7,max_attempts:2,version:"abc123",skills:[{name:"Sample skill one",questions:4}],projects:3,review:null}],appeals:[{id:"g1",kind:"exam",course:"AI conversation",reason:"I think my answer says this in other words.",answer:"Sample answer",at:"2026-12-13",task:Q[0],note:"Sample note",marks:marks(false)}],papers:[OPEN]}),
+    staff_exam_bank:()=>[{code:"sample-1",version:1,skill:"Sample skill one",kind:"question",task:Q[0],criteria:["Sample point one"],note:"Sample note"}], staff_exam_find:()=>[{...OPEN,status:"decided"}],
+    staff_faculty_quality:()=>[{slug:"echo",name:"Echo",marks:240,corrected:3,appeals:2,upheld:1,pairs:60,differ:2,replies:400,reports:1,lessons:12,stuck:1,cost:1.4}],
     tutor_work_get:a=>({work:work()[a.p_lesson]||null,level:{level:"partly",weak:[]}}),
     tutor_work_save:a=>{ const w=work(), o=w[a.p_lesson]||{step:0,drafts:{},note:""}; w[a.p_lesson]={...o,...a.p,drafts:{...o.drafts,...a.p.drafts}}; localStorage.setItem("mock-account",JSON.stringify(w)); return null },
     tutor_my_record:()=>REC, staff_student_record:()=>REC,
@@ -31,9 +45,10 @@ window.SC_PREVIEW = true;
   window.supabase = {createClient:()=>({
     auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),getSession:async()=>({data:{session:user?{user}:null}}),getUser:async()=>({data:{user}}),signOut:async()=>({})},
     from:()=>chain(), channel:()=>chain(), removeChannel(){}, storage:{from:()=>chain()},
-    rpc:async(f,a)=>{ if(/^(tutor_work|staff_|boss_)/.test(f)&&window.SC_OFFLINE) return {data:null,error:{message:"offline"}}; return MOCK[f]?{data:MOCK[f](a||{}),error:null}:base(f) },
+    rpc:async(f,a)=>{ if(/^(tutor_work|exam_|staff_|boss_)/.test(f)&&window.SC_OFFLINE) return {data:null,error:{message:"offline"}}; return MOCK[f]?{data:MOCK[f](a||{}),error:null}:base(f) },
     functions:{invoke:async(f,{body})=>{
       await new Promise(r=>setTimeout(r,500));
+      if(body.action==="exam_mark"){ const s=papers.find(x=>x.id===body.sitting); s.answers.forEach((a,i)=>{ a.marks=marks(i===0&&!!a.answer); a.comment="Sample comment." }); s.status="decided"; s.result={score:75,decision:"pass",skills:[{name:"Sample skill one",met:2,points:2,pct:100,lessons:[1,2]},{name:"Sample skill two",met:1,points:2,pct:50,lessons:[3]}]}; return {data:{ok:true,status:"decided"},error:null} }
       const l=data.state.lessons.find(x=>x.n===body.lesson), m=String(body.text).match(/^Exercise (\w+)\. My answer:\n([\s\S]*)/), e=m&&exercises(l).find(x=>x.id===m[1]);
       let check={step:2,board:null}, text="Practice reply, written by hand. The real AI teacher answers here.";
       const want=String(body.text).match(/^draw (\w+)/i), kind=want?want[1].toLowerCase():/example|simpler|lost|start the lesson/i.test(body.text)?"compare":"";

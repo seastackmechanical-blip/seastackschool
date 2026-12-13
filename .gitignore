@@ -8,3 +8,4 @@ play/*.aab
 # lesson content and local practice data: this repository is public
 scripts/preview-data.json
 scripts/lesson-steps.mjs
+node_modules/

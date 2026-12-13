@@ -3,6 +3,7 @@
 // Actions: {action:"chat", conversation?, lesson, text}  and  {action:"consent_email", parent_email}.
 // Every rule (who may chat, caps, budget) is checked in the database by tutor_begin; this function adds the
 // personal-detail filter, the fixed crisis reply, the Claude call and the cost record.
+// and {action:"exam_mark", sitting}: marks a handed-in examination or project (rules in exam.js).
 // The teaching board (what the teacher draws, and the checks on it) is in board.js.
 // The copy deployed as "ai-tutor-next" is for trying a new version: it answers staff only.
 // Secrets: ANTHROPIC_API_KEY (owner adds it), RESEND_API_KEY, EMAIL_FROM, SITE_URL.
@@ -10,6 +11,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { isUrgent, redact } from "./filters.js";
+import { EXAM_RULES, examClean, examEmpty, examMessage, examSchema } from "./exam.js";
 import { BOARD_RULES, BOARD_SCHEMA, cleanBoard, cleanCheck } from "./board.js";
 
 const cors = {
@@ -120,7 +122,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-13b";
+const ENGINE = "2026-12-13c";
 
 const FALLBACK_REFUSAL = "I can't help with that here. Let's get back to the lesson: want to try the next exercise?";
 
@@ -173,6 +175,54 @@ Deno.serve(async (req: Request) => {
     return r.ok ? json({ ok: true }) : json({ ok: false, error: "The email could not be sent. Please check the address." });
   }
 
+  // ---------- examination mode: marking only ----------
+  if (body.action === "exam_mark") {
+    const sitting = String(body.sitting || "");
+    if (!/^[0-9a-f-]{36}$/i.test(sitting)) return json({ ok: false, error: "Not found" });
+    const { data: e, error: ee } = await db.rpc("exam_mark_begin", { p_uid: uid, p_sitting: sitting });
+    if (ee) return json({ ok: false, error: "Something went wrong. Your answers are safe. Please try again." });
+    if (e?.blocked) return json({ ok: false, blocked: e.blocked });
+    type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
+    type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
+    const client = new Anthropic({ apiKey: (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "").trim() });
+    let odd = false, concern = false;
+    const use = { in: 0, out: 0, read: 0, write: 0 };
+    const markOnce = async (a: Answer, u: typeof use): Promise<Marking | null> => {
+      for (let i = 0; i < 2; i++) {
+        try {
+          const res = await client.messages.create({
+            model: e.model, max_tokens: 1500,
+            system: [{ type: "text", text: EXAM_RULES, cache_control: { type: "ephemeral" } }],
+            output_config: { effort: "low", format: { type: "json_schema", schema: examSchema } },
+            messages: [{ role: "user", content: examMessage(a) }],
+          } as Anthropic.MessageCreateParamsNonStreaming);
+          u.in += res.usage.input_tokens; u.out += res.usage.output_tokens; u.read += res.usage.cache_read_input_tokens ?? 0; u.write += res.usage.cache_creation_input_tokens ?? 0;
+          const t = res.content.find((c) => c.type === "text");
+          const m = examClean(JSON.parse(t && t.type === "text" ? t.text : "null"), a.criteria.length) as Marking | null;
+          if (m) return m;
+        } catch (x) { console.error("marking error", x instanceof Error ? x.message : x); }
+      }
+      return null;
+    };
+    const one = async (raw: Answer) => {
+      const a = { ...raw, answer: redact(raw.answer).text as string };
+      if (isUrgent(raw.answer)) concern = true;
+      const no = a.criteria.map(() => false);
+      const u = { ...use };
+      if (examEmpty(a)) return await db.rpc("exam_mark_save", { p_uid: uid, p_answer: a.id, p_first: no, p_second: no, p_comment: "There was no answer to mark.", p_check: { engine: ENGINE }, p_model: null, p_in: 0, p_out: 0, p_cache_read: 0, p_cache_write: 0 });
+      const [x, y] = await Promise.all([markOnce(a, u), markOnce(a, u)]);
+      if (!x || !y) return;
+      if (x.odd || y.odd) odd = true;
+      if (x.concern || y.concern) concern = true;
+      const { error } = await db.rpc("exam_mark_save", { p_uid: uid, p_answer: a.id, p_first: x.met, p_second: y.met, p_comment: x.comment, p_check: { engine: ENGINE }, p_model: e.model, p_in: u.in, p_out: u.out, p_cache_read: u.read, p_cache_write: u.write });
+      if (error) console.error("mark not saved", error.message);
+    };
+    const queue = [...(e.answers as Answer[])];
+    await Promise.all([1, 2, 3, 4].map(async () => { while (queue.length) await one(queue.shift()!); }));
+    const { data: status } = await db.rpc("exam_mark_end", { p_uid: uid, p_sitting: sitting, p_concern: concern, p_odd: odd });
+    return status && status !== "marking" ? json({ ok: true, status }) : json({ ok: false, error: "Not every answer could be marked yet. Your answers are safe. Please try again." });
+  }
+
   if (body.action !== "chat") return json({ ok: false, error: "Unknown action" }, 400);
 
   // ---------- chat ----------
@@ -222,7 +272,8 @@ Deno.serve(async (req: Request) => {
   // kept by the database from marked work (trigger tutor_levels_update); a lesson without a record teaches as before
   const { data: lv } = b.kind === "question" ? { data: null } : await db.from("tutor_levels").select("level,misses,weak").eq("user_id", uid).eq("lesson", lesson.n).maybeSingle();
   const doing = lv ? `How this learner is doing in this lesson: ${lv.level}${lv.misses > 1 ? `, ${lv.misses} misses in a row` : ""}${(lv.weak || []).length ? `. Missed last time: ${lv.weak.join("; ")}` : ""}\n` : "";
-  const lessonText = b.kind === "question" ? `OPEN QUESTION CHAT (any-time course). The learner may ask anything about this course's subject.
+  const project = b.project ? `The learner is working on this assessed project: ${b.project}\nYou may teach what it needs with different examples. Never write any part of it, choose for them, or say whether their project is right.\n` : "";
+  const lessonText = project + (b.kind === "question" ? `OPEN QUESTION CHAT (any-time course). The learner may ask anything about this course's subject.
 Answer briefly and clearly. If a lesson covers the topic, name it. Stay inside your one job and all the rules above. Set "check" to null.
 Course outline:
 ${outline}
@@ -233,7 +284,7 @@ What to teach: ${lesson.teach}
 ${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
 ${doing}Exercises (id, task, criteria):
 ${exercises.map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
-${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`;
+${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`);
 
   // history from the database (oldest first); the newest entry is the message just saved
   const msgs: Anthropic.MessageParam[] = [];

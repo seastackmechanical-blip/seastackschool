@@ -225,8 +225,8 @@ function certPage(id){
   const d=T.cert.d;
   if(!d || !d.found) return `<div class="wrap page"><div class="notice">No certificate was found at this link.</div></div>`;
   return `<div class="wrap page" style="max-width:720px"><div class="box" style="text-align:center;padding:32px 20px;border:3px solid #5b49c6">
-    <div class="small muted" style="letter-spacing:.1em;text-transform:uppercase">SeastackSchool</div>
-    <h1 style="margin:10px 0 4px">Completed at SeastackSchool</h1>
+    ${d.withdrawn?`<div class="notice"><b>This certificate was withdrawn.</b> It is no longer valid.</div>`:""}<div class="small muted" style="letter-spacing:.1em;text-transform:uppercase">SeastackSchool</div>
+    <h1 style="margin:10px 0 4px">Completed at Seastack AI School</h1>
     <p style="font-size:1.4rem;margin:16px 0 4px"><b>${esc(d.name)}</b></p>
     <p>completed the ${d.lessons}-lesson course</p><p style="font-size:1.2rem"><b>${esc(d.course)}</b></p>
     <p class="small">on ${new Date(d.issued_at).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}, including a graded final project.</p>
@@ -280,7 +280,7 @@ const REVIEW_CHECKS = [["accurate","The facts and examples are correct"],["outco
 /* ---------- the academic office: six departments on the accounts, roles and log that already exist ---------- */
 const OFFICE = [["academic_affairs","Academic Affairs","Curriculum and academic standards",o=>`${o.approved} of ${o.lessons} lessons approved`],["ai_faculty","AI Faculty","Teacher settings and quality",o=>`${o.teachers.length} AI teachers`],
   ["student_records","Student Records","Progress, grades and competencies",o=>`${o.students} students with marked work`],["quality","Quality Assurance","Reviews, errors and approvals",o=>`${o.open_reports} open reports`],
-  ["admissions","Admissions & Tuition","Enrolment and academic pricing",o=>`${o.enrolled} enrolled. Enrolment is closed`],["examinations","Examinations","Assessments and certification",o=>`${o.certificates} certificates. Exams are not built yet`]];
+  ["admissions","Admissions & Tuition","Enrolment and academic pricing",o=>`${o.enrolled} enrolled. Enrolment is closed`],["examinations","Examinations","Assessments and certification",o=>`${o.certificates} certificates. Closed to students`]];
 async function officeLoad(){ const r=await sb.rpc("staff_school_office"); T.office=r.error?{error:r.error.message}:r.data; render() }
 async function officeDo(f,a,ok){ const r=await sb.rpc(f,a); if(r.error) return toast(r.error.message); toast(ok); officeLoad() }
 async function recordOpen(e){ e.preventDefault(); const f=new FormData(e.target), r=await sb.rpc("staff_student_record",{p_email:f.get("email"),p_tutor:f.get("tutor"),p_reason:f.get("reason")}); if(r.error) return toast(r.error.message); T.record={who:f.get("email"),data:r.data}; render() }
@@ -370,6 +370,7 @@ function adminTutor(){
             <button class="btn ghost sm" onclick="if(confirm('${s.enabled?"Close the AI teachers to the public again?":"Open the enabled AI teachers to every eligible learner? Check the safety review and the lawyer items first."}'))adminTutorSet({enabled:${!s.enabled}})">${s.enabled?"Close to the public":"Open to everyone"}</button></div>`:""}
       </div></div>
     ${officeBox()}
+    ${window.examBox?examBox()+qualityBox():""}
     ${reviewBox()}
     ${costReportBox()}
     ${tutorEditorBox()}
