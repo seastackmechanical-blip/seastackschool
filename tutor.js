@@ -12,6 +12,13 @@ async function tutorLoad(force){
   const r = await sb.rpc("tutor_state");
   T.loading=false;
   T.st = r.data || {signed_in:false, lessons:[]};
+  // after a reload, reopen the learner's latest chat instead of an empty lesson screen
+  if(!T.conv && !T.reopened && (T.st.conversations||[]).length){
+    T.reopened=true;
+    const t=c=>Date.parse(c.updated_at||c.last_at||c.created_at||0)||0;
+    const last=[...T.st.conversations].filter(c=>!T.tutor||c.tutor===T.tutor).sort((x,y)=>t(y)-t(x))[0];
+    if(last){ await tutorOpenConv(last.id); return }
+  }
   if(routeName()==="tutor") render();
 }
 async function tutorOpenConv(id){
