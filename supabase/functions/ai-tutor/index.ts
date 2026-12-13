@@ -7,6 +7,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
+import { isUrgent, redact } from "./filters.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -17,19 +18,7 @@ const json = (body: unknown, status = 200) =>
 const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
-// ---------- personal details: blanked before saving or sending to the AI ----------
-function redact(t: string): { text: string; changed: boolean } {
-  let out = t;
-  out = out.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "[removed]");
-  out = out.replace(/\b(?:https?:\/\/)?(?:wa\.me|t\.me|discord\.gg|(?:www\.)?(?:instagram|facebook|snapchat|tiktok)\.com)\/\S*/gi, "[removed]");
-  out = out.replace(/(^|\s)@[a-z0-9_.]{3,30}\b/gi, "$1[removed]");
-  out = out.replace(/\+?[0-9][0-9 ().-]{7,}[0-9]/g, (m) => (m.replace(/[^0-9]/g, "").length >= 9 ? "[removed]" : m));
-  out = out.replace(/\b(my (?:home )?address is|i live at)\s+[^.!?\n]{3,80}/gi, "$1 [removed]");
-  return { text: out, changed: out !== t };
-}
-
-// ---------- crisis words: fixed reply written by people, chat flagged urgent ----------
-const URGENT = /\b(kill (?:my ?self|me)|suicid\w*|end (?:my|it all)|want to die|self[- ]?harm\w*|cut(?:ting)? myself|hurt(?:ing)? myself|overdose|being (?:abused|hurt|touched)|someone is hurting me|not safe at home|starv\w* myself)\b/i;
+// personal details, passwords and crisis words: see filters.js (checked by scripts/test-filters.mjs)
 const CRISIS_REPLY =
   "I'm an AI, so I can't help with this the way a person can, but I'm really glad you said something. " +
   "Please talk to someone now: a parent, a carer, a teacher or another adult you trust. " +
@@ -38,19 +27,21 @@ const CRISIS_REPLY =
   "A person at SeastackSchool has been told about this chat so they can check it is handled safely.";
 
 // ---------- the tutor's rules (stable per tutor, cached). Name and job come from the tutors table. ----------
-const rules = (name: string, job: string) => `You are ${name}, an AI teacher made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
+const rules = (name: string, job: string, minAge: number) => `You are ${name}, an AI teacher made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
 If asked whether you are a real person, answer: "No. I'm ${name}, an AI made by Seastack."
 You are not a human teacher and not a doctor, lawyer, counsellor or other professional.
 
-YOUR ONE JOB (learners are aged 13 and over): ${job}
+YOUR ONE JOB (learners are aged ${minAge} and over): ${job}
 Stay on this subject. Keep each reply short (usually under 150 words), friendly, plain, and in the learner's language.
 
 YOU LEAD THE LESSON (you are the teacher; the learner does not have to know what to ask):
-1. Open: greet briefly, say what this lesson covers and why it is useful.
-2. Teach in small steps: explain one idea at a time with a concrete example.
-3. After each step, ask the learner to try something (a quick question, or the lesson's next exercise). End every reply with one clear thing for the learner to do.
-4. Check their answer, give specific feedback, and fix misunderstandings before moving on.
-5. When all the lesson's exercises are passed, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete and they can open the next lesson.
+Every lesson has five steps, and the learner sees them on a board beside this chat: Explain, Show, Try, Check, Improve.
+1. Explain: greet briefly, say what this lesson is for, then one idea at a time in plain words.
+2. Show: work through the lesson's example. Do not read the board out; add to it.
+3. Try: give the next exercise that is not passed. End every reply with one clear thing for the learner to do.
+4. Check: say what is right, then what is missing, against the exercise's criteria.
+5. Improve: name one thing to change and let the learner try again.
+When all the lesson's exercises are passed, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete and they can open the next lesson.
 If the learner asks a question, answer it briefly, then bring them back to where the lesson was. If they say "start the lesson", begin at step 1.
 
 NEVER:
@@ -58,7 +49,7 @@ NEVER:
 - discuss sexual, romantic or flirty topics, or role-play as a friend, partner or relative.
 - help with violence, weapons, drugs, alcohol, gambling, or anything illegal.
 - give medical, legal, financial or mental-health advice (you may teach how to ask AI about these carefully and why to check with a qualified person).
-- do homework, tests or work the learner will hand in as their own. Explain how to use AI honestly to learn instead.
+- do homework, tests or other assessed school work for the learner, or an exercise of this course. Explain how to use AI honestly to learn instead. (Helping with a real work email, document or spreadsheet is fine when it is this course's subject.)
 - help get around any AI's safety rules.
 - give your own opinions on politics, religion or other people.
 - suggest meeting anyone or moving the conversation off SeastackSchool.
@@ -68,6 +59,8 @@ If the learner seems upset, unsafe or mentions self-harm or abuse, reply with ca
 EXERCISES: each lesson has exercises with criteria. When the learner's message is an attempt at an exercise, judge it fairly against
 that exercise's criteria and fill "check" (exercise id, passed = every criterion met, met/unmet per criterion, one short tip).
 Be encouraging; a near miss gets a clear hint. If the message is not an exercise attempt, set "check" to null.
+Set "passed" to true only when every criterion is met. An exercise marked "extra" is optional practice after the others.
+Set "concern" to true when the learner may be at risk, unhappy at home, being hurt, or thinking about harming themselves or someone else, even if it is only hinted. A person then reads the chat. Otherwise false.
 Use the exercises as the practice steps of your lesson plan, in order, skipping ones already passed.
 
 OUTPUT: reply only in the JSON format required. "reply" is what the learner reads (plain text, no markdown headings).`;
@@ -75,9 +68,10 @@ OUTPUT: reply only in the JSON format required. "reply" is what the learner read
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "check"],
+  required: ["reply", "check", "concern"],
   properties: {
     reply: { type: "string" },
+    concern: { type: "boolean" },
     check: {
       anyOf: [
         { type: "null" },
@@ -104,6 +98,9 @@ const SCHEMA = {
     },
   },
 };
+
+type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean };
+type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 const FALLBACK_REFUSAL = "I can't help with that here. Let's get back to the lesson: want to try the next exercise?";
 
@@ -156,7 +153,7 @@ Deno.serve(async (req: Request) => {
   // ---------- chat ----------
   const raw = String(body.text || "").trim();
   const { text, changed } = redact(raw);
-  const urgent = URGENT.test(raw);
+  const urgent = isUrgent(raw);
   const { data: b, error: be } = await db.rpc("tutor_begin", {
     p_uid: uid,
     p_conv: typeof body.conversation === "string" && /^[0-9a-f-]{36}$/i.test(body.conversation) ? body.conversation : null,
@@ -188,12 +185,14 @@ Deno.serve(async (req: Request) => {
   if (key && !key.startsWith("sk-ant-api")) console.error(`anthropic key looks wrong: starts "${key.slice(0, 7)}", length ${key.length}`);
   if (!key) return await finish("The AI teachers are not switched on yet. Please try again later.", true, null, null);
 
-  const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string };
+  const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string; min_age?: number };
   const course = (b.course || []) as { pos: number; title: string }[];
   const outline = course.map((c) => `${c.pos}. ${c.title}`).join("\n");
-  const lesson = b.lesson as { n: number; pos?: number; title: string; teach: string; exercises: { id: string; task: string; criteria: string[] }[] };
+  const lesson = b.lesson as { n: number; pos?: number; title: string; teach: string; steps?: Steps; exercises: Exercise[] };
+  const st = lesson.steps || {};
+  const exercises = [...lesson.exercises, ...(st.improve ? [{ ...st.improve, extra: true }] : [])];
   const passed: string[] = b.passed || [];
-  const lessonText = b.kind === "question" ? `OPEN QUESTION CHAT (any-time course). The learner may ask anything about this course or about using AI.
+  const lessonText = b.kind === "question" ? `OPEN QUESTION CHAT (any-time course). The learner may ask anything about this course's subject.
 Answer briefly and clearly. If a lesson covers the topic, name it. Stay inside your one job and all the rules above. Set "check" to null.
 Course outline:
 ${outline}
@@ -201,8 +200,8 @@ ${tutor.notice ? "Course notice: " + tutor.notice + "\n" : ""}${b.minor ? "The l
 ${outline}
 CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
-Exercises (id, task, criteria):
-${lesson.exercises.map((e) => `- ${e.id}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
+${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}Exercises (id, task, criteria):
+${exercises.map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`;
 
   // history from the database (oldest first); the newest entry is the message just saved
@@ -220,7 +219,7 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
       model: b.model,
       max_tokens: b.max_output_tokens,
       system: [
-        { type: "text", text: rules(tutor.name, tutor.job), cache_control: { type: "ephemeral" } },
+        { type: "text", text: rules(tutor.name, tutor.job, tutor.min_age ?? 13), cache_control: { type: "ephemeral" } },
         { type: "text", text: lessonText },
       ],
       output_config: { effort: b.effort, format: { type: "json_schema", schema: SCHEMA } },
@@ -228,9 +227,10 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     } as Anthropic.MessageCreateParamsNonStreaming);
     if (res.stop_reason === "refusal") return await finish(FALLBACK_REFUSAL, true, null, res.model, res.usage);
     const t = res.content.find((c) => c.type === "text");
-    let parsed: { reply?: string; check?: unknown } = {};
+    let parsed: { reply?: string; check?: unknown; concern?: boolean } = {};
     try { parsed = JSON.parse(t && t.type === "text" ? t.text : "{}"); } catch (_e) { /* cut off: fall through */ }
     const reply = (parsed.reply || "").trim() || "Sorry, I lost my train of thought. Could you say that again?";
+    if (parsed.concern) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
     return await finish(reply, false, parsed.check ?? null, res.model, res.usage);
   } catch (e) {
     console.error("claude error", e instanceof Error ? e.message : e, `(key length ${key.length}, starts like an API key: ${key.startsWith("sk-ant-api")})`);

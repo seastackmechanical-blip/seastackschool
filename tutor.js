@@ -42,7 +42,7 @@ async function tutorSend(e){
     const st=r.error.context && r.error.context.status;
     try{ d=await r.error.context.json() }catch(_){ d={} }
     if(st===401) d={ok:false, error:"Your sign-in has expired. Please sign out, sign in again, and try once more."};
-    else if(!d.error && !d.blocked) d={ok:false, error:"Echo could not be reached just now. Check your internet connection and try again."};
+    else if(!d.error && !d.blocked) d={ok:false, error:curTutor().name+" could not be reached just now. Check your internet connection and try again."};
   }
   T.msgs=T.msgs.filter(m=>m.id!=="tmp");
   if(!d.ok){ T.err=d.blocked||d.error||"No answer just now. Please try again."; if(!d.blocked) $("#echo-text") && ($("#echo-text").value=text); render(); return }
@@ -120,8 +120,8 @@ function tutorPage(){
   const lessons=(s.lessons||[]).filter(l=>l.tutor===tu.slug);
   const outline = `<ol class="small" style="padding-left:18px">${lessons.map(l=>`<li><b>${esc(l.title)}</b>: ${esc(l.summary)}</li>`).join("")}</ol>`;
   const head=`${tutorPicker(tu)}${tutorIntro(tu)}`;
-  if(!s.signed_in) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><span><b>Staff and testers:</b> sign in to try Echo. Everyone else: our AI teachers are being tried by a small group first.</span><a class="btn sm" href="#/account">Sign in</a></div>${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}</div>`;
-  if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice" style="margin-bottom:14px">You're signed in as <b>${esc((A.user&&A.user.email)||"")}</b>. This account isn't on the tester list yet, so Echo is locked for it. Our AI teachers are being tried by a small group first. If you're staff or a tester, sign out and sign in with that account (My account → Sign out).</div>${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}</div>`;
+  if(!s.signed_in) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><span><b>Staff and testers:</b> sign in to try the AI teachers. Everyone else: our AI teachers are being tried by a small group first.</span><a class="btn sm" href="#/account">Sign in</a></div>${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}</div>`;
+  if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice" style="margin-bottom:14px">You're signed in as <b>${esc((A.user&&A.user.email)||"")}</b>. This account isn't on the tester list yet, so the AI teachers are locked for it. Our AI teachers are being tried by a small group first. If you're staff or a tester, sign out and sign in with that account (My account → Sign out).</div>${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}</div>`;
   if(!lessons.length) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice">This tutor has no lessons yet.</div></div>`;
   if(!g.accepted) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Good to know before you start</h3>${TUTOR_RULES}
     ${g.under13?`<div class="notice" style="margin-top:12px">AI teachers are for people aged 13 and over.</div>`:`<button class="btn" style="margin-top:14px" onclick="tutorAccept()">I understand: start learning</button>`}</div></div>`;

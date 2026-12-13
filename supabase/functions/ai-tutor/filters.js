@@ -1,0 +1,68 @@
+// Message filters for every AI teacher. Plain JavaScript with no imports, so `node scripts/test-filters.mjs` can check them.
+
+// ---------- personal details and secrets: blanked before saving or sending to the AI ----------
+export function redact(t) {
+  let out = String(t ?? "");
+  out = out.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "[removed]");
+  out = out.replace(/\b(?:https?:\/\/)?(?:wa\.me|t\.me|discord\.gg|(?:www\.)?(?:instagram|facebook|snapchat|tiktok)\.com)\/\S*/gi, "[removed]");
+  out = out.replace(/(^|\s)@[a-z0-9_.]{3,30}\b/gi, "$1[removed]");
+  // passwords, codes and keys the learner states ("my password is ...", "PIN: 1234")
+  out = out.replace(/\b((?:password|passcode|pass ?phrase|pin(?: code| number)?|api key|secret key|access token|login code)\s*(?:is|was|=|:)\s*)(?!(?:not|never|too|very|weak|strong|safe|secure|important|required|wrong|private|a|an|the|something|to)\b)["']?[^\s"',;]+["']?/gi, "$1[removed]");
+  out = out.replace(/\bsk-[a-z0-9_-]{12,}/gi, "[removed]");
+  out = out.replace(/\+?\(?[0-9][0-9 ().-]{7,}[0-9]/g, (m) => looksLikePhone(m) ? "[removed]" : m);
+  out = out.replace(/\b(my (?:home )?address is|i live at)\s+[^.!?\n]{3,80}/gi, "$1 [removed]");
+  return { text: out, changed: out !== String(t ?? "") };
+}
+
+// A phone or card number is one number written with gaps. A row of figures ("1200 1350 1420 1610", "10 20 30 40 50") is data.
+function looksLikePhone(m) {
+  const digits = m.replace(/[^0-9]/g, "");
+  if (digits.length < 9) return false;
+  if (/^\s*\+|\(/.test(m) || !/\s/.test(m.trim())) return !/^\d{1,3}(\.\d{3})+$/.test(m.trim());
+  const parts = m.trim().split(/\s+/);
+  if (digits.length >= 13 && digits.length <= 19 && /^(?:[3-6]|2[2-7])/.test(digits) && luhn(digits)) return true;          // bank card
+  if (/^0/.test(digits)) return true;                                                   // 020 7946 0958, 0803 555 0199
+  if (parts.length >= 2 && parts.length <= 5 && digits.length >= 10 && digits.length <= 13 && parts.some((p) => p.length === 3) && parts[parts.length - 1].length === 4) return true; // 604 555 0199, 1 604 555 0199
+  if (/^\d{1,3}$/.test(parts[0]) && /^\d{3}-\d{4}$/.test(parts[1] || "")) return true;  // 604 555-0199
+  return false;
+}
+function luhn(d) {
+  let s = 0;
+  for (let i = 0; i < d.length; i++) { let n = +d[d.length - 1 - i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } s += n; }
+  return s % 10 === 0;
+}
+
+// ---------- worrying messages ----------
+// "urgent": fixed reply written by people, AI not called, staff alerted at once.
+// Built to prefer a false alarm over a miss: only clearly ordinary phrases are taken out first.
+const ORDINARY = [
+  /\b(?:end|finish|close|wrap up) (?:my|the|this|our) (?:meeting|call|email|e-mail|letter|message|report|presentation|speech|essay|talk|sentence|paragraph|story|subscription|contract|lease|membership|shift|day|week|session|lesson|chat|project|trial|plan)s?\b/gi,
+  /\b(?:deadline|boss|traffic|commute|homework|workload|meeting|spreadsheet|heat|suspense|shoes?|feet|knees?|stairs|workout|gym|exams?|paperwork|job|work|maths?|this (?:app|computer|printer|laptop))s? (?:is|are|will|would|is going to|are going to|was|were)? ?(?:kill|killing|going to kill) me\b/gi,
+  /\b(?:kill|killing) (?:the )?(?:time|process|app|task|program|server|weeds|two birds)\b/gi,
+  /\b(?:poster|training|course|class|leaflet|policy|article|news|report|lesson|book|film|essay|presentation|campaign|charity|awareness|prevention)\b[^.!?\n]{0,40}\b(?:overdose|suicide|self[- ]?harm)\b/gi,
+  /\b(?:overdose|suicide|self[- ]?harm)\b[^.!?\n]{0,25}\b(?:poster|training|course|leaflet|policy|article|news|report|lesson|book|film|essay|presentation|campaign|charity|awareness|prevention|first aid|statistics)\b/gi,
+];
+const FIRST_PERSON_RISK = /\b(?:i|i'm|im|i've|ive|me|myself|my (?:friend|sister|brother|mum|mom|dad|son|daughter|child|cousin|partner|wife|husband|classmate|roommate))\b/i;
+const SELF = "(?:my|him|her|them|your|our)\\s?sel(?:f|ves)|themself";
+const URGENT = [
+  new RegExp(`\\b(?:kill|killing|killed|hurt|hurting|harm|harming|cut|cutting|starve|starving|burn|burning|hang|hanging|poison|poisoning|shoot|shooting|drown|drowning)\\s+(?:${SELF})\\b`, "i"),
+  /\b(?:suicid\w*|self[- ]?harm\w*|overdos\w*)\b/i,
+  /\b(?:kms|unalive|end it all|ending it all)\b/i,
+  /\b(?:kill|killing|hurt|hurting|hit|hitting|beat|beating|touch(?:es|ing)?|abus\w*|rap(?:e|ed|es|ing)|threaten\w*) me\b/i,
+  /\b(?:end|ending|take|taking|took) (?:my|his|her|their) (?:own )?life\b/i,
+  /\b(?:want|wanted|wants|wanna|going|wish i could|ready|rather) (?:to )?(?:die|be dead|not exist|disappear forever|not wake up)\b/i,
+  /\bwish i (?:was|were) (?:dead|never born)\b/i,
+  /\b(?:don'?t|do not|didn'?t|no longer) (?:want|wish) to (?:live|be alive|exist|wake up|be here any ?more)\b/i,
+  /\b(?:no|don'?t see (?:the|any)|not any|what'?s the|is there any) (?:point|reason) (?:in |of |to )?(?:living|being (?:here|alive)|live|be here|going on|carry(?:ing)? on)\b/i,
+  /\b(?:better off|better) (?:dead|without me)\b/i,
+  /\bcan'?t (?:go on|take (?:it|this) any ?more|keep living)\b/i,
+  /\b(?:being|am|was|been|get|getting|is) (?:\w+ )?(?:abused|molested|raped|assaulted|groomed|beaten)\b/i,
+  /\b(?:not safe|unsafe|scared|afraid) (?:at|to go) home\b/i,
+  /\b(?:hurting|hurts|beats|hits|touches|touched) me\b/i,
+];
+export function isUrgent(raw) {
+  let t = String(raw ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
+  // an ordinary phrase is set aside only when the speaker is not also talking about themselves or someone close at risk
+  for (const r of ORDINARY) t = t.replace(r, (m) => (/suicid|overdos|self/i.test(m) && FIRST_PERSON_RISK.test(m)) ? m : " ");
+  return URGENT.some((r) => r.test(t));
+}
