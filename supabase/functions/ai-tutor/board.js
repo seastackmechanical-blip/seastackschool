@@ -22,7 +22,8 @@ export const BOARD_SCHEMA = {
 
 export const BOARD_RULES = `THE TEACHING BOARD: beside your words is a board that you control. Your words are spoken next to it, so keep "reply" under 70 words, do not read the board out, and never describe a drawing you did not make.
 Draw ("board") when a picture, sum, table or example makes the idea easier: when you explain, when the learner is lost, asks for something simpler or asks for another example. Use null when talking is enough, and always null when you mark an exercise.
-Each new example must be a different one from the lesson's and from your earlier ones. Never put the answer to an exercise of this lesson on the board. Plain short text only, at most 8 rows, under 90 characters in a cell.
+Each new example must be a different one from the lesson's and from your earlier ones. Never put the answer to an exercise of this lesson on the board. Plain short text only, at most 8 rows, under 90 characters in a cell (a request in "compare" may have up to 200).
+"reply" and "board" must show the same example, with the same people and numbers. Work out every number and every "too high" or "too low" in your words as carefully as a sum on the board.
 kind and rows:
 - map: first row [the main idea], then 2 to 4 rows [label, short note]
 - parts: one sentence cut into pieces in order, each row [piece, name of the part], with "" as the name for a joining word
@@ -73,9 +74,9 @@ export function wrongSum(line) {
 // Returns a board that is safe to draw, or null.
 export function cleanBoard(b) {
   if (!b || typeof b !== "object" || !KINDS.includes(b.kind) || !Array.isArray(b.rows)) return null;
-  const cut = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+  const cut = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().replace(new RegExp("^(.{" + (n - 1) + "}).{2,}$"), (_, a) => a.replace(/\s+\S*$/, "") + "…");
   const code = b.kind === "code";
-  let rows = b.rows.filter(Array.isArray).map((r) => r.slice(0, 5).map((c) => code ? String(c ?? "").replace(/\t/g, "  ").trimEnd().slice(0, 160) : cut(c, 160))).filter((r) => r.length && r.some((c) => c)).slice(0, b.kind === "table" ? 11 : code ? 14 : 8);
+  let rows = b.rows.filter(Array.isArray).map((r) => r.slice(0, 5).map((c) => code ? String(c ?? "").replace(/\t/g, "  ").trimEnd().slice(0, 160) : cut(c, 260))).filter((r) => r.length && r.some((c) => c)).slice(0, b.kind === "table" ? 11 : code ? 14 : 8);
   if (b.kind === "bars") rows = rows.map(([l, v]) => [l, String(v ?? "").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[£$€₦¥%\s]/g, "")]).filter(([l, v]) => l && v !== "" && Number.isFinite(+v) && +v >= 0);
   if (b.kind === "compare") rows = rows.filter((r) => r[1]).slice(0, 2);
   if (b.kind === "map") rows = rows.slice(0, 5);
