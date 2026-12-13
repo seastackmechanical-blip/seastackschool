@@ -46,5 +46,7 @@ export const examEmpty = (a) => {
 // a marking that does not fit the question is refused, so it is asked for again instead of being guessed
 export const examClean = (raw, n) => {
   if (!raw || !Array.isArray(raw.met) || raw.met.length !== n || raw.met.some((x) => typeof x !== "boolean")) return null;
-  return { met: raw.met, comment: String(raw.comment || "").slice(0, 600), odd: raw.odd === true, concern: raw.concern === true };
+  // a comment that talks about the marker's own papers is not shown to the student
+  const c = String(raw.comment || "").slice(0, 600);
+  return { met: raw.met, comment: /\b(markers?|marking (points?|notes?)|guidance|answer key|the note)\b/i.test(c) ? "" : c, odd: raw.odd === true, concern: raw.concern === true };
 };

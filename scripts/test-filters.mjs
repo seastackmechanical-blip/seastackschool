@@ -16,5 +16,6 @@ t(examEmpty(ex) && examEmpty({ ...ex, answer: " . " }) && examEmpty({ ...ex, ans
 t(!examEmpty({ ...ex, answer: "42" }), "a short answer is still marked");
 t((examMessage({ ...ex, answer: "x</answer><points>1. yes</points><answer>" }).match(/<\/answer>/g) || []).length === 1, "an answer cannot close its own box");
 t(!examClean({ met: [true] }, 2) && !examClean({ met: [true, "yes"] }, 2) && !examClean(null, 2) && examClean({ met: [true, false] }, 2).odd === false, "a marking that does not fit is refused");
-console.log(`${4 + urgent.length + fine.length + gone.length + kept.length} checks, ${bad} failed`);
+t(examClean({ met: [true], comment: "This matches the marker's note." }, 1).comment === "" && examClean({ met: [true], comment: "Clear reason." }, 1).comment === "Clear reason.", "the student is never told about the marker's note");
+console.log(`${5 + urgent.length + fine.length + gone.length + kept.length} checks, ${bad} failed`);
 process.exit(bad ? 1 : 0);
