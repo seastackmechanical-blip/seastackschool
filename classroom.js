@@ -250,7 +250,7 @@ function scTeach(c){
 function scCtl(c){
   if(lvOn()) return lvCtl();
   const a=SC.step, m=scSaid();
-  return `<div class="ctl">${a<2?`<button type="button" class="b am s" onclick="lvStart()">Teach me live</button>`:""}${T.msgs.length?`<button type="button" class="b g s" aria-pressed="${SC.ask}" onclick="scAsk(${!SC.ask})">Stop, I have a question</button>`:`<button type="button" class="b s" ${scOff()?"disabled":""} onclick="scSend('Please start the lesson.')">Start with ${esc(c.teacher.name)}</button>`}
+  return `<div class="ctl">${a<2?`<button type="button" class="b am s" onclick="lvStart()">Teach me live</button>${lvAt()?`<button type="button" class="b g s" onclick="lvStart(true)">Carry on live from part ${lvAt()+1}</button>`:""}`:""}${T.msgs.length?`<button type="button" class="b g s" aria-pressed="${SC.ask}" onclick="scAsk(${!SC.ask})">Stop, I have a question</button>`:`<button type="button" class="b s" ${scOff()?"disabled":""} onclick="scSend('Please start the lesson.')">Start with ${esc(c.teacher.name)}</button>`}
     ${window.speechSynthesis&&m&&m.id!=="tmp"?`<button type="button" class="b g s" aria-label="Read this answer out loud" onclick="tutorSpeak(this,'${m.id}')">${T.speaking===m.id?"■ Stop":"🔊 Read out"}</button>`:""}
     <span class="gap"></span>${a?`<button type="button" class="b g s" onclick="scStep(${a-1})">Back</button>`:""}${a<4?`<button type="button" class="b s ${T.msgs.length&&a<2?"":"g"}" onclick="scStep(${a+1})">Go to ${SC_STEPS[a+1]}</button>`:""}</div>`;
 }

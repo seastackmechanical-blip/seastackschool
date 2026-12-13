@@ -3,6 +3,14 @@
    A line: {s: step 0 or 1, say: words, see: text on the board to point at, lab: settings of the lab, ask: true when the teacher waits for an answer, mood, slow}
    The words are always written as well. The voice is the browser's own: no outside service and no cost. */
 const LV = {on:false,hold:false,asked:false,n:0,key:"",run:0,mute:false,busy:false,lines:[],pre:"",lost:0,ease:1,ear:false,earAsk:false,hand:null};
+/* ---------- Seastack Teaching Engine: classroom actions ----------
+   The lesson speaks to the classroom only in these actions. The voice, the face and the board carry them out, so each of them can be replaced
+   (another voice, a 3D teacher) without touching a lesson. A line of a lesson script is turned into actions by lvPlan; a script may also give its own list in "do". */
+const LV_ACTS = ["SPEAK","DRAW","POINT","HIGHLIGHT","ASK","WAIT","LISTEN","DEMONSTRATE","ASSESS","ADAPT","SUMMARIZE"];
+function lvPlan(x,opens){ const a=[]; if(x.adapt) a.push({act:"ADAPT",how:x.adapt}); if(opens) a.push({act:"DRAW",step:x.s}); if(x.lab) a.push({act:"DEMONSTRATE",set:x.lab}); if(x.see) a.push({act:"POINT",at:x.see},{act:"HIGHLIGHT",at:x.see}); a.push({act:x.sum?"SUMMARIZE":"SPEAK",say:x.say,slow:!!x.slow}); if(x.ask) a.push({act:"ASK"},{act:"LISTEN"}); else a.push({act:"WAIT",ms:x.wait||(x.lab?1800:700)}); return a }
+// a script line written as actions becomes the same kind of line as every other
+function lvNorm(x){ if(!Array.isArray(x.do)) return x; const g=k=>x.do.find(a=>a.act===k)||{}, sp=x.do.find(a=>a.act==="SPEAK"||a.act==="SUMMARIZE")||{}; return {...x,say:sp.say||x.say||"",slow:sp.slow||x.slow,see:g("POINT").at||g("HIGHLIGHT").at||x.see,lab:g("DEMONSTRATE").set||x.lab,ask:x.do.some(a=>a.act==="ASK")||x.ask,wait:g("WAIT").ms||x.wait,sum:sp.act==="SUMMARIZE"} }
+const lvNote = (act,more) => { (LV.log=LV.log||[]).push({at:Date.now(),n:LV.n,act,...more}); if(LV.log.length>400) LV.log.shift() };
 // each teacher's way of speaking; a new teacher works without a line here
 const LV_VOICE = {echo:{rate:1,pitch:1.08}, vector:{rate:.93,pitch:.88}};
 function lvLines(l){
@@ -11,7 +19,7 @@ function lvLines(l){
   scSplit(s.explain||l.summary).forEach(t=>out.push({s:0,say:t,see:t}));
   if(s.lab) out.push({s:1,say:"Here is something to try with your own hands. Change one thing at a time, and watch what happens."});
   else if(h.left){ if(h.intro) out.push({s:1,say:h.intro,see:h.intro}); out.push({s:1,say:`Look at the first one. ${end(h.left.text)}`,see:h.left.text},{s:1,say:`Now this one. ${end(h.right.text)}`,see:h.right.text},{s:1,say:"What is the difference between the two? Tell me in your own words.",ask:true}) }
-  else scSplit(h.text).concat(scSplit(h.after)).forEach(t=>out.push({s:1,say:t,see:t}));
+  else { scSplit(h.text).concat(scSplit(h.after)).forEach(t=>out.push({s:1,say:t,see:t})); out.push({s:1,say:"Before you try alone: what would you do first? Tell me in one sentence.",ask:true}) }
   if(s.hint) out.push({s:1,say:s.hint,slow:true});
   return out;
 }
@@ -23,13 +31,14 @@ function lvOpen(l){
   if(ex.length&&got===ex.length) return {s:0,say:`Good to see you again. You have already finished this lesson, so this is a second look. I will go through it once more, and you stop me where it was not clear.`,mood:"happy"};
   if(got) return {s:0,say:`Welcome back. You have done ${got} of the ${ex.length} exercises in this lesson. Let us look at the idea once more, and then you finish the rest.`};
   if(!prev) return null;
-  return {s:0,say:scLessonDone(prev,d)?`Good to see you again. Last time you finished ${prev.title}. Today builds on it.`:`Good to see you again. Last time we started ${prev.title}, and you still have work open there. We can go on today, and you can return to it later.`,mood:"happy"};
+  const pg=((SC.st.steps||{})[prev.n]||{}).goal; return {s:0,adapt:"greeting from the record",say:scLessonDone(prev,d)?`Good to see you again. Last time you finished ${prev.title}.${pg?` You showed that you can ${pg.replace(/\.$/,"")}.`:""} Today builds on it.`:`Good to see you again. Last time we started ${prev.title}, and you still have work open there. We can go on today, and you can return to it later.`,mood:"happy"};
 }
 const lvRate = () => (+scMem("lv-speed")||1)*LV.ease;
 function lvSpeed(){ const now=+scMem("lv-speed")||1; scMem("lv-speed",now===1?"0.85":now<1?"1.15":""); lvGo(LV.n) }
-function lvStart(){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); const o=lvOpen(l); Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:(o?[o]:[]).concat(lvLines(l)),slug:c.slug,pre:"",lost:0,ease:1,hand:null}); lvGo(0) }
+const lvAt = () => Math.max(0,+scMem("lv-at:"+SC.key)||0);
+function lvStart(resume){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); const o=lvOpen(l), at=resume?lvAt():0; Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:(o?[o]:[]).concat(lvLines(l)).map(lvNorm),slug:c.slug,pre:at?"Welcome back. We stopped here. ":"",lost:0,ease:1,hand:null,t0:Date.now(),log:[]}); lvGo(Math.min(at,LV.lines.length-1)) }
 // twice "say it again" or "stop": the teacher slows down without being asked
-function lvLost(){ if(++LV.lost===2&&LV.ease===1){ LV.ease=.88; LV.pre="I will go a little slower now. " } }
+function lvLost(){ if(++LV.lost===2&&LV.ease===1){ LV.ease=.88; LV.pre="I will go a little slower now. "; lvNote("ADAPT",{how:"slower"}) } }
 function lvAgain(){ lvLost(); lvGo(LV.n-1) }
 function lvStop(){ lvHush(); lvEar(false); LV.on=LV.hold=LV.asked=LV.earAsk=false }
 // after the talk the teacher keeps leading: gives the exercise aloud, and the marked answer is spoken too
@@ -37,15 +46,17 @@ function lvVoice(t,rate){ const u=new SpeechSynthesisUtterance(t), v=LV_VOICE[LV
 function lvTell(t){ if(LV.mute||!window.speechSynthesis) return; LV.heard=t; speechSynthesis.speak(lvVoice(t)) }
 // when the work is marked: say where the student stands and what comes next
 function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=scDone(), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length, next=((SC.st&&SC.st.state.lessons)||[]).find(x=>x.tutor===l.tutor&&x.pos===l.pos+1);
-  if(ex.length&&got===ex.length) lvTell(`That was the last exercise of this lesson. ${next?`Next time: ${next.title}.`:"This was the last lesson of the course."}`); else if(got) lvTell(`That is ${got} of ${ex.length} exercises done.`) }
-function lvEnd(){ lvStop(); LV.led=true; scStep(2); const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
+  const last=scLast&&scLast(), miss=last&&((last.check_result||{}).criteria||[]).find(c=>!c.met), tip=miss&&miss.name?` For more practice, work on this point: ${miss.name}.`:""; lvNote("SUMMARIZE");
+  if(ex.length&&got===ex.length) lvTell(`That was the last exercise of this lesson. ${next?`Next time: ${next.title}.`:"This was the last lesson of the course."}`); else lvTell(`${got?`That is ${got} of ${ex.length} exercises done.`:"This one is not there yet. Take your time."}${tip}`) }
+function lvEnd(){ scMem("lv-at:"+LV.key,""); lvStop(); LV.led=true; scStep(2); lvNote("ASSESS",{how:"exercise"}); const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
   LV.n=n; LV.hold=LV.asked=false; SC.ask=false; SC.bm=null; SC.view="board"; if(SC.step!==x.s) window.scrollTo(0,0); SC.step=x.s;
   const lab=LV.lines.slice(0,n+1).filter(y=>y.lab).pop(); if(lab) SC.lab=JSON.parse(JSON.stringify(lab.lab));
+  LV.acts=x.do||lvPlan(x,!n||LV.lines[n-1].s!==x.s); LV.acts.forEach(a=>lvNote(a.act)); scMem("lv-at:"+LV.key,String(n));
   LV.busy=true; render(); lvSay(x);
 }
-function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },x.wait||(x.lab?1800:700)); lvMouth(false) }
+function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)/lvRate()); lvMouth(false) }
 const lvParts = t => t.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g)||[t];
 function lvSay(x){
   const run=LV.run, text=LV.pre+x.say, ok=()=>run===LV.run&&lvOn(), v=LV_VOICE[LV.slug]||{}, rate=(v.rate||1)*(x.slow?.86:1)*lvRate(), count=t=>t.trim().split(/\s+/).length;
@@ -103,7 +114,7 @@ function lvPoint(box,b){
 }
 function lvHold(){ lvHush(); LV.hold=true; LV.asked=false; SC.ask=true; SC.said=false; render() }            // the student interrupts
 function lvBack(){ LV.pre=LV.n?"Back to where we were. ":""; lvGo(LV.asked||(LV.lines[LV.n]||{}).ask?LV.n+1:LV.n) }
-function lvAnswer(ev){ ev.preventDefault(); const a=($("#lv-a").value||"").trim(), q=LV.lines[LV.n].say; if(!a) return; LV.hold=true; LV.asked=false; scSend(`You asked me: ${q}\nMy answer: ${a}`) }
+function lvAnswer(ev){ ev.preventDefault(); const a=($("#lv-a").value||"").trim(), q=LV.lines[LV.n].say; if(!a) return; LV.hold=true; LV.asked=false; lvNote("ASSESS",{how:"answer"}); scSend(`You asked me: ${q}\nMy answer: ${a}`) }
 function lvTeach(c){
   const t=c.teacher, x=LV.lines[LV.n]||{say:""}, text=LV.pre+x.say; let i=0; Promise.resolve().then(lvShow);
   return `<div class="teach ${LV.busy&&LV.mute?"lv-talk":""}">${scFace(t,118,null,x.mood||"talk")}<div class="bub"><span>${esc(t.name)}, AI teacher, not a person</span><div class="words lv-words" aria-live="polite">${text.split(/(\s+)/).map(w=>{ const k=i; i+=w.length; return w.trim()?`<span data-i="${k}">${esc(w)}</span>`:" " }).join("")}</div>
@@ -114,7 +125,7 @@ function lvCtl(){
   if(LV.earAsk) return `<div class="ctl lv-ask"><p class="sm">With the microphone on, you can stop the teacher and answer by speaking. Your browser's speech service turns your voice into text (in Chrome that is Google). SeastackSchool keeps no recording: only the words you say to the teacher are saved, like typed words.</p><button type="button" class="b s" onclick="lvMicYes(true)">Turn the microphone on</button><button type="button" class="b g s" onclick="lvMicYes(false)">No, I will type</button></div>`;
   if(LV.hold) return `<div class="ctl"><button type="button" class="b s" onclick="lvBack()" ${T.sending?"disabled":""}>Carry on with the lesson</button>${LV.ear?`<span class="sub sm">Listening. Ask your question aloud, or type it.</span>`:""}${LV.earNo?`<span class="sub sm">The microphone is blocked in this browser.</span>`:""}<span class="gap"></span>${mic}<button type="button" class="b g s" onclick="lvStop();SC.ask=false;render()">Leave live teaching</button></div>`;
   return `<div class="ctl"><button type="button" class="b s" onclick="lvHold()">Stop, I have a question</button>${LV.busy||LV.asked?`<button type="button" class="b g s" onclick="lvPause()" ${LV.asked?"disabled":""}>Pause</button>`:`<button type="button" class="b g s" onclick="lvGo(LV.n)">Carry on</button>`}<button type="button" class="b g s" ${off} onclick="lvAgain()">Say the last part again</button><button type="button" class="b g s" aria-pressed="${!LV.mute}" onclick="LV.mute=!LV.mute;lvGo(LV.n)">Sound</button><button type="button" class="b g s" onclick="lvSpeed()">Speed: ${sp===1?"normal":sp<1?"slower":"faster"}</button>${mic}
-    <span class="gap"></span><span class="sub sm">Part ${LV.n+1} of ${LV.lines.length}</span><button type="button" class="b g s" onclick="lvStop();render()">Leave live teaching</button></div>`;
+    <span class="gap"></span><span class="sub sm">Part ${LV.n+1} of ${LV.lines.length}, minute ${Math.floor((Date.now()-(LV.t0||Date.now()))/60000)+1}. Take the time you need.</span><button type="button" class="b g s" onclick="lvStop();render()">Leave live teaching</button></div>`;
 }
 function lvPause(){ lvHush(); render() }
 addEventListener("hashchange",()=>{ LV.led=false; if(LV.on) lvStop() });
