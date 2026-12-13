@@ -12,7 +12,8 @@ function lvPlan(x,opens){ const a=[]; if(x.adapt) a.push({act:"ADAPT",how:x.adap
 function lvNorm(x){ if(!Array.isArray(x.do)) return x; const g=k=>x.do.find(a=>a.act===k)||{}, sp=x.do.find(a=>a.act==="SPEAK"||a.act==="SUMMARIZE")||{}; return {...x,say:sp.say||x.say||"",slow:sp.slow||x.slow,see:g("POINT").at||g("HIGHLIGHT").at||x.see,lab:g("DEMONSTRATE").set||x.lab,ask:x.do.some(a=>a.act==="ASK")||x.ask,wait:g("WAIT").ms||x.wait,sum:sp.act==="SUMMARIZE"} }
 const lvNote = (act,more) => { (LV.log=LV.log||[]).push({at:Date.now(),n:LV.n,act,...more}); if(LV.log.length>400) LV.log.shift() };
 // each teacher's way of speaking; a new teacher works without a line here
-const LV_VOICE = {echo:{rate:1,pitch:1.08}, vector:{rate:.93,pitch:.88}};
+// Each teacher's identity is data, kept with the course (page.style), never written into the engine: rate and pitch of the voice, patience (how soon the teacher slows down, how long it waits), and the teacher's own phrases.
+const lvStyle = () => { const c=scCourse((LV.key||SC.key||"").split("/")[0]); return (c&&c.page&&c.page.style)||{} };
 function lvLines(l){
   const s=(SC.st.steps||{})[l.n]||{}; if(Array.isArray(s.live)&&s.live.length) return s.live;
   const out=[{s:0,say:`${s.goal?`Today you will learn to ${s.goal}`:`Today we look at this: ${l.title}.`} Stop me whenever you like.`}], h=s.show||{}, end=t=>/[.!?"”]$/.test(t.trim())?t:t+".";
@@ -38,11 +39,11 @@ function lvSpeed(){ const now=+scMem("lv-speed")||1; scMem("lv-speed",now===1?"0
 const lvAt = () => Math.max(0,+scMem("lv-at:"+SC.key)||0);
 function lvStart(resume){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); const o=lvOpen(l), at=resume?lvAt():0; Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:(o?[o]:[]).concat(lvLines(l)).map(lvNorm),slug:c.slug,pre:at?"Welcome back. We stopped here. ":"",lost:0,ease:1,hand:null,t0:Date.now(),log:[]}); lvGo(Math.min(at,LV.lines.length-1)) }
 // twice "say it again" or "stop": the teacher slows down without being asked
-function lvLost(){ if(++LV.lost===2&&LV.ease===1){ LV.ease=.88; LV.pre="I will go a little slower now. "; lvNote("ADAPT",{how:"slower"}) } }
+function lvLost(){ const st=lvStyle(); if(++LV.lost===(st.slow_after||2)&&LV.ease===1){ LV.ease=.88; LV.pre=(st.say_slower||"I will go a little slower now.")+" "; lvNote("ADAPT",{how:"slower"}) } }
 function lvAgain(){ lvLost(); lvGo(LV.n-1) }
 function lvStop(){ lvHush(); lvEar(false); LV.on=LV.hold=LV.asked=LV.earAsk=false }
 // after the talk the teacher keeps leading: gives the exercise aloud, and the marked answer is spoken too
-function lvVoice(t,rate){ const u=new SpeechSynthesisUtterance(t), v=LV_VOICE[LV.slug]||{}, lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=rate||(v.rate||1)*lvRate(); u.pitch=v.pitch||1; return u }
+function lvVoice(t,rate){ const u=new SpeechSynthesisUtterance(t), v=lvStyle(), lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=rate||(v.rate||1)*lvRate(); u.pitch=v.pitch||1; return u }
 function lvTell(t){ if(LV.mute||!window.speechSynthesis) return; LV.heard=t; speechSynthesis.speak(lvVoice(t)) }
 // when the work is marked: say where the student stands and what comes next
 function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=scDone(), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length, next=((SC.st&&SC.st.state.lessons)||[]).find(x=>x.tutor===l.tutor&&x.pos===l.pos+1);
@@ -56,10 +57,10 @@ function lvGo(n){
   LV.acts=x.do||lvPlan(x,!n||LV.lines[n-1].s!==x.s); LV.acts.forEach(a=>lvNote(a.act)); scMem("lv-at:"+LV.key,String(n));
   LV.busy=true; render(); lvSay(x);
 }
-function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)/lvRate()); lvMouth(false) }
+function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)*(lvStyle().wait||1)/lvRate()); lvMouth(false) }
 const lvParts = t => t.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g)||[t];
 function lvSay(x){
-  const run=LV.run, text=LV.pre+x.say, ok=()=>run===LV.run&&lvOn(), v=LV_VOICE[LV.slug]||{}, rate=(v.rate||1)*(x.slow?.86:1)*lvRate(), count=t=>t.trim().split(/\s+/).length;
+  const run=LV.run, text=LV.pre+x.say, ok=()=>run===LV.run&&lvOn(), v=lvStyle(), rate=(v.rate||1)*(x.slow?.86:1)*lvRate(), count=t=>t.trim().split(/\s+/).length;
   const read=t=>{ LV.timer=setTimeout(()=>{ if(ok()) lvDone(x) },(1200+count(t)*360)/lvRate()) };      // without sound: time to read it
   LV.heard=text; if(LV.mute||!window.speechSynthesis) return read(text);
   const parts=lvParts(text); let at=0, i=0, began=false;
@@ -113,7 +114,7 @@ function lvPoint(box,b){
   if(scMem("still")) h.style.transition="none"; requestAnimationFrame(()=>requestAnimationFrame(()=>{ h.style.transform=`translate(${to.x-30}px,${to.y-17}px)` }));
 }
 function lvHold(){ lvHush(); LV.hold=true; LV.asked=false; SC.ask=true; SC.said=false; render() }            // the student interrupts
-function lvBack(){ LV.pre=LV.n?"Back to where we were. ":""; lvGo(LV.asked||(LV.lines[LV.n]||{}).ask?LV.n+1:LV.n) }
+function lvBack(){ LV.pre=LV.n?(lvStyle().say_back||"Back to where we were.")+" ":""; lvGo(LV.asked||(LV.lines[LV.n]||{}).ask?LV.n+1:LV.n) }
 function lvAnswer(ev){ ev.preventDefault(); const a=($("#lv-a").value||"").trim(), q=LV.lines[LV.n].say; if(!a) return; LV.hold=true; LV.asked=false; lvNote("ASSESS",{how:"answer"}); scSend(`You asked me: ${q}\nMy answer: ${a}`) }
 function lvTeach(c){
   const t=c.teacher, x=LV.lines[LV.n]||{say:""}, text=LV.pre+x.say; let i=0; Promise.resolve().then(lvShow);
