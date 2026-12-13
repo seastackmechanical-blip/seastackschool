@@ -19,7 +19,9 @@ const lvHush = () => { LV.run++; LV.busy=false; clearTimeout(LV.timer); if(windo
 const lvOn = () => LV.on&&LV.key===SC.key;
 function lvStart(){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:lvLines(l),slug:c.slug,pre:""}); lvGo(0) }
 function lvStop(){ lvHush(); LV.on=LV.hold=LV.asked=false }
-function lvEnd(){ lvStop(); scStep(2) }
+// after the talk the teacher keeps leading: gives the exercise aloud, and the marked answer is spoken too
+function lvTell(t){ if(LV.mute||!window.speechSynthesis) return; const u=new SpeechSynthesisUtterance(t), v=LV_VOICE[LV.slug]||{}, lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=v.rate||1; u.pitch=v.pitch||1; speechSynthesis.speak(u) }
+function lvEnd(){ lvStop(); LV.led=true; scStep(2); const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
   LV.n=n; LV.hold=LV.asked=false; SC.ask=false; SC.bm=null; SC.view="board"; if(SC.step!==x.s) window.scrollTo(0,0); SC.step=x.s;
@@ -64,5 +66,5 @@ function lvCtl(){
     <span class="gap"></span><span class="sub sm">Part ${LV.n+1} of ${LV.lines.length}</span><button type="button" class="b g s" onclick="lvStop();render()">Leave live teaching</button></div>`;
 }
 function lvPause(){ lvHush(); render() }
-addEventListener("hashchange",()=>{ if(LV.on) lvStop() });
+addEventListener("hashchange",()=>{ LV.led=false; if(LV.on) lvStop() });
 document.addEventListener("visibilitychange",()=>{ if(document.hidden&&lvOn()&&!LV.hold&&!LV.asked){ lvHush(); render() } });   // nobody is watching: wait

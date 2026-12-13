@@ -150,7 +150,7 @@ async function scSend(text,key,scene){
     if(k.board){ SC.bm=d.reply.id; SC.view="board" }
   }
   SC.moved=true; scPlace(at,SC.step);
-  if(scMem("voice")) tutorSpeak(document.createElement("button"),d.reply.id);
+  if(scMem("voice")||(LV.led&&!LV.mute)) tutorSpeak(document.createElement("button"),d.reply.id);
   await scLoad(true); render(); scLogEnd(); const now=scLessonAt(at); SC.rec=null; if(now) scPull(now,at);
   if(k.exercise||k.board) window.scrollTo(0,0);
 }
