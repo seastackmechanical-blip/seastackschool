@@ -1,6 +1,6 @@
 // SeastackSchool: off-site backup. The owner's computer asks once a day (scripts/backup-fetch.mjs). The answer is the whole school database and its files,
 // encrypted here with a key that only the owner can open, so what leaves Supabase is unreadable to anyone else.
-// A request must be signed by the owner's computer less than 5 minutes ago. The keys below are the public halves and are safe to publish.
+// A request must be signed by the owner's computer less than 5 minutes ago, and works once: a copied request is refused. The keys below are the public halves and are safe to publish.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -25,6 +25,10 @@ Deno.serve(async (req: Request) => {
     if (!place) return no("not allowed", 403);
 
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const used = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(place + ":" + new TextDecoder().decode(said)))), (x) => x.toString(16).padStart(2, "0")).join("");
+    const { data: first, error: again } = await db.rpc("backup_once", { p_request: used });      // counted by what was signed, not by the signature: one text can have several valid signatures
+    if (again) { console.error("once", again.message); return no("the request could not be checked", 500); }
+    if (first !== true) return no("not allowed", 403);
     if (report !== undefined) {   // "the copy arrived and is complete", or why not
       const x = JSON.parse(report);
       const { error } = await db.rpc("backup_report", { p_place: place, p_ok: x.ok === true, p_tables: x.tables ?? null, p_rows: x.rows ?? null, p_mb: x.mb ?? null, p_note: String(x.note ?? "") });

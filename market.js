@@ -1,11 +1,11 @@
 /* ---------- Tools for independent human teachers and their students ----------
    Loaded after school.js, uses the same styles (.sc in school.css). Routes: #/learn, #/find-teacher, #/find-school, #/meet-school/<school>,
-   #/how-order, #/meet/<teacher>, #/my-hours, #/rooms,
+   #/how-order, #/meet/<teacher>, #/my-hours, #/my-school, #/rooms,
    #/room/<teacher>/<family>[/<child>], #/board/<class>/<time>.
    HIDDEN: only staff and the accounts the boss adds see these pages (market_state in the database). Every rule is enforced in the database.
    Nothing from Seastack AI School applies here: the teacher decides the goals, the work, the marks, the pass mark and the tries. */
-const MK_ROUTES = ["learn","find-teacher","find-school","meet-school","my-hours","how-order","meet","rooms","room","board"];
-var MK = { st:null, who:"", f:null, sched:{}, hours:null, d:{}, tab:"work", room:null, rooms:null, b:null, pick:null };
+const MK_ROUTES = ["learn","find-teacher","find-school","meet-school","my-school","my-hours","how-order","meet","rooms","room","board"];
+var MK = { st:null, who:"", f:null, sched:{}, spage:{}, office:null, hours:null, d:{}, tab:"work", room:null, rooms:null, b:null, pick:null };
 
 const MK_F = {q:"",subject:"",max:"",lang:"",age:"",kind:"",place:"",day:"",sort:"best",trial:false,soon:false,qual:false}; MK.f={...MK_F}; MK.sf={q:"",subject:""};
 
@@ -38,10 +38,10 @@ const mkIn = (k,ph="",tag="input",more="") => tag==="textarea" ? `<textarea data
 async function mkDo(f, args, good){ const r=await sb.rpc(f,args); if(r.error){ toast(r.error.message); return false } if(good) toast(good); return r.data===null||r.data===undefined?true:r.data }
 
 async function mkLoad(){
-  MK.loading=true; const r=await sb.rpc("market_state"), m=r.data&&r.data.on?await sb.rpc("market_teachers"):{}; MK.loading=false; MK.st=r.data||{on:false}; MK.sched={}; (m.data||[]).forEach(x=>MK.sched[x.id]=x); if(MK_ROUTES.includes(routeName())) render();
+  MK.loading=true; const r=await sb.rpc("market_state"), [m,p]=r.data&&r.data.on?await Promise.all([sb.rpc("market_teachers"),sb.rpc("market_schools")]):[{},{}]; MK.loading=false; MK.st=r.data||{on:false}; MK.sched={}; (m.data||[]).forEach(x=>MK.sched[x.id]=x); MK.spage={}; (p.data||[]).forEach(x=>MK.spage[x.id]=x); if(MK_ROUTES.includes(routeName())) render();
 }
 const mkHead = (on="") => `<div class="hidden-note">Hidden: only staff and invited test accounts can see this.</div><header class="top2"><div><a class="brand" href="#/learn"><img src="app/icon-192.png" width="38" height="38" alt="" onerror="this.remove()">SeastackSchool</a>
-  <nav aria-label="Marketplace">${[["learn","Learn"],["find-teacher","Teachers"],["find-school","Schools"],["rooms",A.teacher?"My students":"My teachers"],...(A.teacher?[["my-hours","My hours"]]:[]),["messages","Messages"]].map(([r,t])=>`<a href="#/${r}" ${r===on?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div></header>`;
+  <nav aria-label="Marketplace">${[["learn","Learn"],["find-teacher","Teachers"],["find-school","Schools"],...(A.school?[["my-school","My school"]]:[]),["rooms",A.teacher||A.school?"My students":"My teachers"],...(A.teacher?[["my-hours","My hours"]]:[]),["messages","Messages"]].map(([r,t])=>`<a href="#/${r}" ${r===on?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div></header>`;
 const mkPage = (on,body) => `<div class="sc mk">${mkHead(on)}${body}</div>`;
 const mkSay = (h,t,b="") => mkPage("",`<section class="band"><div class="in"><div class="stack"><h2>${h}</h2><p class="big sub">${t}</p><div class="row">${b}</div></div></div></section>`);
 
@@ -136,11 +136,32 @@ function mkFindSchool(){
 }
 function mkMeetSchool(id){
   const x=mkSchools().find(y=>y.id===id); if(!x) return mkSay("School not found","This school is not listed any more.",`<a class="b" href="#/find-school">See schools</a>`);
-  const s=x.s, web=/^https?:\/\//i.test(s.website||"")?s.website:"";
-  return mkPage("find-school",`<section class="band night tight"><div class="in"><div class="stack"><h1 style="font-size:clamp(2rem,5vw,3.4rem)">${esc(s.name)}</h1><p class="big sub">${[mkPlace(s),esc(s.school_type||""),s.founded_year?"Founded "+esc(String(s.founded_year)):""].filter(Boolean).join(" · ")}</p></div></div></section>
+  const s=x.s, p=MK.spage[id]||{}, web=/^https?:\/\//i.test(s.website||"")?s.website:"";
+  return mkPage("find-school",`<section class="band night tight" style="--brand:${MK_BRAND[p.color]||MK_BRAND.purple};border-bottom:10px solid var(--brand)"><div class="in"><div class="stack"><h1 style="font-size:clamp(2rem,5vw,3.4rem)">${esc(s.name)}</h1>${p.line?`<p class="big">${esc(p.line)}</p>`:""}<p class="big sub">${[mkPlace(s),esc(s.school_type||""),s.founded_year?"Founded "+esc(String(s.founded_year)):""].filter(Boolean).join(" · ")}</p></div></div></section>
   <section class="band sand tight"><div class="in"><div class="card stack"><h3>About the school</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(s.about||"The school has not written about itself yet.")}</p><p class="sub sm">Documents reviewed by SeastackSchool. This is not an accreditation. The school sets its own courses, prices and rules.</p>${web?`<div><a class="txt" href="${esc(web)}" target="_blank" rel="noopener noreferrer nofollow">Website of the school</a></div>`:""}</div>
+    ${(p.courses||[]).length?`<h2 style="font-size:1.8rem">Courses</h2><div class="cards">${p.courses.map(c=>`<article class="card stack"><h3>${esc(c.name)}</h3><p class="sub" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.about)}</p></article>`).join("")}</div>`:""}
+    ${Object.keys(p.rules||{}).length?`<div class="card stack"><h3>The rules of this school</h3>${MK_RULES.filter(([k])=>p.rules[k]).map(([k,t])=>`<div><b>${t}</b><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(p.rules[k])}</p></div>`).join("")}<p class="sub sm">Written by the school. The 24-hour refund rule of SeastackSchool also applies.</p></div>`:""}
     <h2 style="font-size:1.8rem">Teachers</h2>${x.ts.length?`<div class="cards">${mkOrder(x.ts.map(t=>({...t,fit:1})),new Date().toISOString().slice(0,10)).map(mkCard).join("")}</div>`:`<p class="sub">No teacher is listed yet.</p>`}</div></section>`);
 }
+
+/* ---------- the school's own office ---------- */
+const MK_BRAND={purple:"#7050cb",blue:"#1f5fae",green:"#2b6340",red:"#b3261e",orange:"#b85c00",black:"#15102f"}, MK_RULES=[["booking","Booking and cancelling"],["work","Homework and tests"],["results","Results and certificates"],["safety","Safety and behaviour"]];
+async function mkOfficeLoad(){ MK.office={}; const r=await sb.rpc("school_office"), p=MK.spage[A.school.id]||{}; MK.office=r.data?{...r.data,p:{line:p.line||"",color:p.color||"purple",courses:(p.courses||[]).map(c=>({...c})),rules:{...(p.rules||{})}}}:{err:(r.error&&r.error.message)||"This school account is not open."}; if(routeName()==="my-school") render() }
+function mkOffice(){
+  if(!A.school) return mkSay("This page is for schools","Sign in with a school account to manage your school.",`<a class="b" href="#/account">Go to your account</a>`);
+  if(!MK.office) mkOfficeLoad(); const o=MK.office; if(o.err) return mkSay("Your school could not be opened",esc(o.err)); if(!o.p) return mkPage("my-school",`<section class="band"><div class="in"><p>Loading…</p></div></section>`);
+  const n=(v,a,b)=>`${v} ${v===1?a:b}`, t=MK.otab||"today", tabs=[["today","Timetable"],["teachers",`Teachers (${o.teachers.length})`],["students",`Students (${o.students.length})`],["page","School page"]], P=o.p, table=(h,rows)=>`<div class="scroll"><table class="sheet"><thead><tr>${h.map(x=>`<th scope="col">${x}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const body=t==="today"?(o.week.length?table(["When","Class","Teacher","Students"],o.week.map(l=>[mkWhen(new Date(l.at)),esc(l.title),esc(l.teacher),l.students])):`<p class="sub">No lesson is booked in the next 14 days.</p>`)
+    :t==="teachers"?(o.teachers.length?table(["Teacher","Classes","Open hours a week","Lessons given","Next 14 days","Cancelled by the teacher","Work to mark"],o.teachers.map(x=>[`<b>${esc(x.name)}</b>${x.status==="approved"?"":` <span class="tag am">${x.status==="suspended"?"Suspended":"Waiting"}</span>`}`,x.classes,Math.round(x.open_hours*10)/10,x.given,x.next_14_days,x.dropped,x.to_mark])):`<p class="sub">No teacher has joined yet.</p>`)+`<p class="sub">Invite, approve or remove teachers, and change classes and prices, in <a class="txt" href="#/myschool">School settings</a>.</p>`
+    :t==="students"?(o.students.length?table(["Student","Teacher","Lessons","Missed","Goals reached","Work marked","Next lesson",""],o.students.map(x=>[`<b>${esc(x.student)}</b>`,esc(x.teacher_name),x.lessons,x.missed,x.goals?`${x.reached} of ${x.goals}`:"None set",x.marked,x.next_at?mkWhen(new Date(x.next_at)):"None",`<a class="b g s" href="#/room/${mkPath(x)}" aria-label="Open the room of ${esc(x.student)}">Open</a>`])):`<p class="sub">No student has booked with your teachers yet.</p>`)+`<p class="sub sm">You can read homework and shared notes. A teacher's private notes stay private.</p>`
+    :`<div class="card stack"><h3>How your school looks</h3><label class="f">One line about your school<input data-k="sline" maxlength="160" value="${esc(P.line)}" oninput="MK.office.p.line=this.value"></label><div><b>Your colour</b><div class="inks" role="group" aria-label="Your colour">${Object.keys(MK_BRAND).map(k=>`<button type="button" aria-pressed="${P.color===k}" aria-label="${k}" style="--c:${MK_BRAND[k]}" onclick="MK.office.p.color='${k}';render()"></button>`).join("")}</div></div></div>
+      <div class="card stack"><h3>Courses</h3><p class="sub">Your own programme, in your own words. Classes with times and prices stay with your teachers.</p>${P.courses.map((c,i)=>`<div class="stack dayrow" style="display:flex"><label class="f">Course name<input data-k="scn${i}" maxlength="120" value="${esc(c.name)}" oninput="MK.office.p.courses[${i}].name=this.value"></label><label class="f">About this course<textarea data-k="sca${i}" rows="3" maxlength="800" oninput="MK.office.p.courses[${i}].about=this.value">${esc(c.about||"")}</textarea></label><div><button class="b g s" onclick="MK.office.p.courses.splice(${i},1);render()">Remove this course</button></div></div>`).join("")}${P.courses.length<20?`<div><button class="b g" onclick="MK.office.p.courses.push({name:'',about:''});render()">Add a course</button></div>`:""}</div>
+      <div class="card stack"><h3>Your rules</h3><p class="sub">You decide how your school works. Leave a box empty if you have no rule.</p>${MK_RULES.map(([k,h])=>`<label class="f">${h}<textarea data-k="sr${k}" rows="3" maxlength="1500" oninput="MK.office.p.rules['${k}']=this.value">${esc(P.rules[k]||"")}</textarea></label>`).join("")}</div>
+      <div class="row"><button class="b" onclick="mkPageSave()">Save the school page</button><a class="b g" href="#/meet-school/${A.school.id}">See the school page</a></div>`;
+  return mkPage("my-school",`<section class="band night tight"><div class="in"><div class="stack"><h1>${esc(A.school.name||"My school")}</h1><p class="big sub">${n(o.teachers.length,"teacher","teachers")}, ${n(o.students.length,"student","students")}, ${n(o.week.length,"lesson","lessons")} in the next 14 days</p></div></div></section>
+  <div class="tabs2"><div role="tablist">${tabs.map(([k,h])=>`<button role="tab" aria-selected="${t===k}" onclick="MK.otab='${k}';render()">${h}</button>`).join("")}</div></div><section class="band sand tight"><div class="in">${body}</div></section>`);
+}
+async function mkPageSave(){ if(MK.office.p.courses.some(c=>!c.name.trim())) return toast("Give every course a name, or remove it"); if(await mkDo("school_page_save",{p:MK.office.p},"School page saved")){ const t=MK.otab; MK.office=null; await mkLoad(); MK.otab=t } }
 
 /* ---------- the teacher's own hours ---------- */
 const mkClock = m => `${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`, mkMin = v => v==="24:00"?1440:(+v.slice(0,2))*60+(+v.slice(3,5));
@@ -219,13 +240,20 @@ function mkRoom(){
   if(!MK.room||MK.room.key!==location.hash){ MK.tab="work"; MK.edit=null; mkRoomLoad() }
   const d=MK.room.d; if(MK.room.err) return mkSay("This room is not open to you",esc(MK.room.err),`<a class="b" href="#/rooms">Back</a>`); if(!d) return mkPage("rooms",`<section class="band"><div class="in"><p>Loading…</p></div></section>`);
   const T=d.role==="teacher", x=(MK.rooms&&MK.rooms.list||[]).find(r=>"#/room/"+mkPath(r)===location.hash); if(!MK.rooms) mkRoomsLoad().then(()=>{ if(routeName()==="room") render() });
-  const link=x&&x.next_class&&(A.links||{})[x.next_class], n=s=>d.work.filter(w=>w.status===s).length, tabs=[["work",T&&n("handed_in")?`Work (${n("handed_in")} to mark)`:!T&&n("sent")?`Work (${n("sent")} to do)`:"Work"],["goals","Goals"],["notes","Notes"]];
+  const link=x&&x.next_class&&(A.links||{})[x.next_class], n=s=>d.work.filter(w=>w.status===s).length, tabs=[["work",T&&n("handed_in")?`Work (${n("handed_in")} to mark)`:!T&&n("sent")?`Work (${n("sent")} to do)`:"Work"],["goals","Goals"],["notes","Notes"],["progress","Progress"]];
   return mkPage("rooms",`<section class="band night tight"><div class="in"><div class="stack"><a class="txt" style="color:#d6cef2" href="#/rooms">${T?"All students":"Back"}</a><h1 style="font-size:clamp(2rem,5vw,3.4rem)">${esc(d.role==="family"?d.teacher_name:d.student)}</h1><p class="big sub">${d.role==="family"?"For "+esc(d.student):"With "+esc(d.teacher_name)}${d.role==="school"?". You can look, the teacher decides.":""}</p>
       ${x&&x.next_at?`<p>Next lesson: <b>${mkWhen(new Date(x.next_at))}</b></p><div class="row">${link?`<a class="b am" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Join the video call</a>`:""}<a class="b ${link?"sw":"am"}" href="#/board/${x.next_class}/${Date.parse(x.next_at)}">Open the board</a></div>`:`<p class="sub">No lesson booked.</p>`}</div></div></section>
   <div class="tabs2"><div role="tablist">${tabs.map(([k,t])=>`<button role="tab" aria-selected="${MK.tab===k}" onclick="MK.tab='${k}';render()">${t}</button>`).join("")}</div></div>
-  <section class="band sand tight"><div class="in">${MK.tab==="work"?mkWork(d,T):MK.tab==="goals"?mkGoals(d,T):mkNotes(d,T)}</div></section>`);
+  <section class="band sand tight"><div class="in">${MK.tab==="work"?mkWork(d,T):MK.tab==="goals"?mkGoals(d,T):MK.tab==="progress"?mkProgress(d):mkNotes(d,T)}</div></section>`);
 }
 async function mkAct(f,args,good){ if(await mkDo(f,args,good)){ await mkRoomLoad(); return true } return false }
+// counts only, made from what the teacher recorded. Nothing is guessed and nobody is compared with anybody.
+function mkProgress(d){
+  const L=(d.lessons||[]).filter(l=>!l.cancelled), held=L.filter(l=>l.attendance!=="no_show"), M=d.work.filter(w=>w.status==="marked"), P=M.filter(w=>w.points.length), got=P.reduce((a,w)=>a+(w.marks||[]).filter(Boolean).length,0), all=P.reduce((a,w)=>a+w.points.length,0), G=d.goals;
+  const fact=(b,t)=>`<div class="card stack" style="gap:4px"><b style="font:500 2rem var(--display)">${b}</b><span class="sub">${t}</span></div>`;
+  return `<div class="cards four">${fact(held.length,held.length===1?"lesson held":"lessons held")}${fact(L.length-held.length,"missed")}${fact(G.length?`${G.filter(g=>g.state===2).length} of ${G.length}`:"None","goals reached")}${fact(all?`${got} of ${all}`:"None","points met in marked work")}</div>
+    ${(d.lessons||[]).length?`<div class="scroll"><table class="sheet"><thead><tr><th scope="col">Lesson</th><th scope="col">When</th><th scope="col">Attendance</th></tr></thead><tbody>${d.lessons.map(l=>`<tr><td>${esc(l.title)}${l.trial?" (trial)":""}</td><td>${mkWhen(new Date(l.at))}</td><td>${l.cancelled?"Cancelled":l.attendance==="no_show"?"Missed":l.attendance==="attended"?"Attended":"Not marked"}</td></tr>`).join("")}</tbody></table></div>`:`<p class="sub">No lesson has been held yet.</p>`}<p class="sub sm">A lesson that nobody marked counts as held. The teacher marks attendance in the teacher studio.</p>`;
+}
 function mkGoals(d,T){
   return `${d.goals.length?`<ul class="plain">${d.goals.map(g=>`<li class="card line2"><b>${esc(g.name)}</b>${T?`<div class="row"><label class="f sm"><span class="vh">Progress for ${esc(g.name)}</span><select onchange="mkAct('room_goal',{...mkR(),p_id:'${g.id}',p_name:null,p_state:+this.value},'Saved')">${MK_GOAL.map((s,i)=>`<option value="${i}" ${i===g.state?"selected":""}>${s}</option>`).join("")}</select></label><button class="b g s" onclick="mkAct('room_goal',{...mkR(),p_id:'${g.id}',p_name:null,p_state:null},'Goal removed')">Remove</button></div>`:`<span class="tag ${g.state<2?"am":""}">${MK_GOAL[g.state]}</span>`}</li>`).join("")}</ul>`:`<p class="sub">${T?"Write the first goal. You decide what progress means for this student.":"Your teacher has not written goals yet."}</p>`}
     ${T?`<div class="card stack"><label class="f">New goal${mkIn("goal","For example: can read a short story aloud","input",'maxlength="160"')}</label><div><button class="b" onclick="mkGoalAdd()">Add goal</button></div></div>`:""}`;
@@ -319,15 +347,15 @@ async function mkOpen(on){ if(await mkDo("board_open",{p_class:MK.b.c,p_starts:M
 /* ---------- routes ---------- */
 function mkView(){
   const [r,a,b]=location.hash.replace(/^#\/?/,"").split("/"), who=(A.user&&A.user.id)||"";
-  if(MK.who!==who){ MK.who=who; MK.st=null; MK.sched={}; MK.hours=MK.rooms=MK.room=MK.b=MK.pick=null; MK.d={} }
+  if(MK.who!==who){ MK.who=who; MK.st=null; MK.sched={}; MK.office=MK.hours=MK.rooms=MK.room=MK.b=MK.pick=null; MK.d={} }
   if(!A.ready||!MK.st){ if(A.ready&&!MK.loading) mkLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
   if(!MK.st.on) return `<div class="sc"><section class="band"><div class="in"><div class="stack"><h2>This page is not open yet</h2><p class="big sub">New tools for teachers are being prepared.</p><div><a class="b" href="#/">Go to the home page</a></div></div></div></section></div>`;
-  return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):mkFind();
+  return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="my-school"?mkOffice():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):mkFind();
 }
 const mkPrevRender = render;
 render = function(){
   const on=MK_ROUTES.includes(routeName());
-  if(!on){ if(MK.was){ MK.was=false; MK.hours=MK.rooms=null; MK.b=null; document.body.classList.remove("sc-on"); aiSchoolNoindex(false) } return mkPrevRender() }
+  if(!on){ if(MK.was){ MK.was=false; MK.office=MK.hours=MK.rooms=null; MK.b=null; document.body.classList.remove("sc-on"); aiSchoolNoindex(false) } return mkPrevRender() }
   MK.was=true; document.body.classList.add("sc-on"); aiSchoolNoindex(true);
   const f=document.activeElement, k=f&&f.dataset&&f.dataset.k; let at=null; try{ at=k&&f.selectionStart }catch(e){}      // keep the typing place when the page redraws
   $("#app").innerHTML=mkView();

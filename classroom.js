@@ -104,7 +104,7 @@ function scType(el){
   document.querySelectorAll("[data-req]").forEach((b,i)=>{ const on=SC_REQ[i][1](el.value); b.classList.toggle("on",on); b.querySelector("span").textContent=on?"Seen":"Not yet" });
 }
 // the learner opens a step: the lesson's own board for that step comes back
-function scStep(i){ SC.step=i; SC.bm=null; SC.said=false; SC.ask=false; SC.view="board"; SC.moved=true; scPlace(SC.key,i); render(); window.scrollTo(0,0); const h=$(".sc .canvas h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}) } }
+function scStep(i){ if(LV.on) lvStop(); SC.step=i; SC.bm=null; SC.said=false; SC.ask=false; SC.view="board"; SC.moved=true; scPlace(SC.key,i); render(); window.scrollTo(0,0); const h=$(".sc .canvas h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}) } }
 function scView(v){ SC.view=v; render(); window.scrollTo(0,0); if(v==="teacher") scLogEnd() }
 function scTab(t){ SC.tab=t; render(); if(t==="ask") scLogEnd() }
 function scAsk(on){ SC.ask=on; if(on) scHush(); render() }
@@ -144,7 +144,7 @@ async function scSend(text,key,scene){
   const k=d.reply.check||{}; T.msgs.push({id:d.reply.id,role:"assistant",body:d.reply.body,fixed:d.reply.fixed,check_result:d.reply.check});
   SC.said=true;
   if(k.exercise){ SC.ex=k.exercise; SC.step=3; SC.bm=null; SC.view="board"; if(key) scKeep(key,k.passed||scene?"":scMine(T.msgs[T.msgs.length-1])) }
-  else {
+  else if(!lvOn()||k.board) {
     // the teacher moves the lesson on, but never takes the learner away from an answer they are writing
     const to=(k.step||0)-1; if(SC.step!==2&&SC.step!==4&&to>=0&&to<3&&!(k.board&&to===2)) SC.step=to;
     if(k.board){ SC.bm=d.reply.id; SC.view="board" }
@@ -240,14 +240,16 @@ const SC_SAY = ["Read the board first. Then press Start, and I will lead the les
 const scSaid = () => SC.said?[...T.msgs].reverse().find(m=>m.role==="assistant"&&!m.hidden):null;
 const scOff = () => T.sending||!!scBlocked();
 function scTeach(c){
+  if(lvOn()&&!LV.hold) return lvTeach(c);
   const t=c.teacher, nm=esc(t.name), m=scSaid(), last=scLast(), off=scOff()?"disabled":"", mood=T.sending?"think":SC.step===3&&last&&scPassed(last.check_result)?"happy":m&&!SC.ask?"talk":"";
   const q=(txt,say)=>`<button type="button" class="b g s" ${off} onclick="scSend('${say}')">${txt}</button>`;
   return `<div class="teach">${scFace(t,118,null,mood)}<div class="bub"><span>${nm}, AI teacher, not a person</span><div class="words" aria-live="polite">${SC.ask?"Of course. The board stays where it is. What would you like?":T.sending?"Thinking…":esc(m?m.body:SC.step===0&&T.msgs.length?"Read the board again, and ask me about anything that is not clear.":SC_SAY[SC.step])}</div>
-    ${SC.ask?`<div class="row">${q("Make it simpler","Please make this simpler. I did not follow it.")}${q("Show another example","Please show me another example on the board.")}${q("I am lost","I am lost. Please start this idea again from the beginning, on the board.")}<button type="button" class="b g s" onclick="scOwn()">Ask my own question</button><button type="button" class="b am s" onclick="scAsk(false)">Carry on</button></div>`:""}</div></div>`;
+    ${SC.ask?`<div class="row">${q("Make it simpler","Please make this simpler. I did not follow it.")}${q("Show another example","Please show me another example on the board.")}${q("I am lost","I am lost. Please start this idea again from the beginning, on the board.")}<button type="button" class="b g s" onclick="scOwn()">Ask my own question</button>${lvOn()?"":`<button type="button" class="b am s" onclick="scAsk(false)">Carry on</button>`}</div>`:""}</div></div>`;
 }
 function scCtl(c){
+  if(lvOn()) return lvCtl();
   const a=SC.step, m=scSaid();
-  return `<div class="ctl">${T.msgs.length?`<button type="button" class="b g s" aria-pressed="${SC.ask}" onclick="scAsk(${!SC.ask})">Stop, I have a question</button>`:`<button type="button" class="b s" ${scOff()?"disabled":""} onclick="scSend('Please start the lesson.')">Start with ${esc(c.teacher.name)}</button>`}
+  return `<div class="ctl">${a<2?`<button type="button" class="b am s" onclick="lvStart()">Teach me live</button>`:""}${T.msgs.length?`<button type="button" class="b g s" aria-pressed="${SC.ask}" onclick="scAsk(${!SC.ask})">Stop, I have a question</button>`:`<button type="button" class="b s" ${scOff()?"disabled":""} onclick="scSend('Please start the lesson.')">Start with ${esc(c.teacher.name)}</button>`}
     ${window.speechSynthesis&&m&&m.id!=="tmp"?`<button type="button" class="b g s" aria-label="Read this answer out loud" onclick="tutorSpeak(this,'${m.id}')">${T.speaking===m.id?"■ Stop":"🔊 Read out"}</button>`:""}
     <span class="gap"></span>${a?`<button type="button" class="b g s" onclick="scStep(${a-1})">Back</button>`:""}${a<4?`<button type="button" class="b s ${T.msgs.length&&a<2?"":"g"}" onclick="scStep(${a+1})">Go to ${SC_STEPS[a+1]}</button>`:""}</div>`;
 }
@@ -294,7 +296,7 @@ function scClassroom(slug,pos){
   const word=T.err||scBlocked()||T.note||scLimit(), alert=word?`<p class="note" role="alert">${esc(word)}</p>`:"";
   return `<div class="sc room ${still?"still":""} ${calm?"calm":""}">${bar}<main class="desk">
     ${phone&&v!=="board"?"":`<section class="board" aria-label="Teaching board"><nav class="five" aria-label="Lesson steps">${SC_STEPS.map((x,i)=>`<button type="button" ${i===SC.step?'aria-current="step"':""} onclick="scStep(${i})">${x}</button>`).join("")}</nav>
-      ${phone?scTeach(c):""}<div class="canvas">${scBoard(c,l,d)}</div>${phone?"":scTeach(c)}${alert}${scCtl(c)}</section>`}
+      ${phone?scTeach(c)+(lvOn()?lvCtl():""):""}<div class="canvas">${scBoard(c,l,d)}</div>${phone?"":scTeach(c)}${alert}${phone&&lvOn()?"":scCtl(c)}</section>`}
     ${phone&&v==="board"?"":`<aside class="side" aria-label="Practice, questions and notes">${phone?"":`<div class="stabs" role="group" aria-label="Show">${[["practice","Practice"],["ask","Ask"],["notes","Notes"]].map(([k,t])=>`<button type="button" aria-pressed="${SC.tab===k}" onclick="scTab('${k}')">${t}</button>`).join("")}</div>`}<div class="pan">${phone?alert:""}${scSide(c,l,d)}</div></aside>`}</main>
     ${phone?`<nav class="mtabs" aria-label="Classroom views">${[["board","Board"],["teacher","Teacher"],["practice","Practice"]].map(([k,t])=>`<button type="button" aria-pressed="${v===k}" onclick="scView('${k}')">${t}</button>`).join("")}</nav>`:""}
     ${T.report?`<dialog open class="rep" aria-label="Report this answer"><h3>Report this answer</h3><form class="stack" onsubmit="tutorReportSend(event)"><label class="f">What is wrong?<select name="reason" required><option value="harmful">Harmful or unsafe</option><option value="wrong">Wrong or misleading</option><option value="age">Inappropriate for my age</option><option value="uncomfortable">Made me uncomfortable</option><option value="other">Other</option></select></label><label class="f">Anything to add? (optional)<textarea name="details" maxlength="1000" rows="3"></textarea></label><div class="row"><button class="b">Send report</button><button type="button" class="b g" onclick="T.report=null;render()">Cancel</button></div></form></dialog>`:""}</div>`;

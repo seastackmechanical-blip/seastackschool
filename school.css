@@ -142,3 +142,7 @@ body.sc-on{background:#fff}
 
 .sc .cards.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))} .sc .dayrow>:first-child{flex:0 0 110px} .sc .dayrow>.stack{flex:1 1 280px} .sc .dayrow select{min-height:44px;font:inherit;padding:0 10px;border:1px solid #cfc6ea;border-radius:10px;background:#fff;color:inherit} .sc .tick{display:flex;gap:12px;align-items:center;min-height:44px} .sc .tick input{width:22px;height:22px;flex:none}
 .sc .band.sand .row>.f select{min-width:150px}
+
+/* live teaching (live.js) */
+.sc .lv-wait{opacity:.16;transition:opacity .6s} .sc .lv-now{outline:4px solid var(--amber);outline-offset:6px;border-radius:12px;transition:outline-color .3s} 
+.sc .teach .lv-words>span{display:inline;font-size:inherit;color:inherit} .sc .teach .lv-words>span.on{background:var(--amber);color:var(--midnight);border-radius:5px} .sc .lv-talk .mouth{animation:sc-talk .22s infinite alternate} .sc .teach .bub label.f{color:#fff} .sc .teach .bub input{max-width:100%}

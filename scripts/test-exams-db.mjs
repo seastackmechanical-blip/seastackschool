@@ -14,6 +14,8 @@ create table public.teachers(id uuid primary key, full_name text, timezone text,
 create table public.classes(id uuid primary key); create table public.children(id uuid primary key, parent_id uuid); create table public.bookings(id uuid primary key); create table public.schools(id uuid primary key);
 create table public.staff_audit(id bigserial, actor uuid, actor_email text, actor_role text, action text, target_kind text, target_id text, target_label text, reason text, detail jsonb, at timestamptz default now());
 create table public.told(t text);
+create table public.reports(reporter_id uuid, category text, details text, status text, created_at timestamptz); create table public.support_messages(user_id uuid, topic text, message text, status text, created_at timestamptz);
+create table public.messages(learner_id uuid, from_teacher boolean, body text, created_at timestamptz); create table public.reviews(learner_id uuid, stars int, body text, created_at timestamptz);
 create function public.is_admin() returns boolean language sql stable security definer as $$ select exists(select 1 from public.admins where user_id=auth.uid()) $$;
 create function public.is_boss() returns boolean language sql stable security definer as $$ select exists(select 1 from public.admins where user_id=auth.uid() and role='boss') $$;
 create function public.audit(p_action text,p_kind text,p_id text,p_label text,p_reason text,p_detail jsonb default null) returns void language sql security definer as $$ insert into public.staff_audit(actor,action,target_kind,target_id,target_label,reason,detail) values (auth.uid(),p_action,p_kind,p_id,p_label,p_reason,p_detail) $$;

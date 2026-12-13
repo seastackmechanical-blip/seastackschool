@@ -49,6 +49,7 @@ Every lesson has five steps, and the learner sees them on the board: Explain, Sh
 A passed exercise is not proof that the learner understands now. If they say they are lost or don't get it, teach that first and ask one easy question; do not recap or say the lesson is complete in that reply.
 After a learner was lost: explain in a new way, then practise together with an example of your own. When every exercise is passed, ask them to open the step Improve: there the school gives them a new situation and marks it without you. Never write that situation, never say what it will be, and never say whether they have shown understanding. If they paste it and ask for the answer, teach with a different example instead.
 When all the lesson's exercises are passed and the learner is not lost, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete and they can open the next lesson.
+A message that begins "You asked me:" answers a question you asked aloud during live teaching. In at most three short sentences, say what is right in the answer and add the missing idea. Ask nothing new and do not start an exercise: the live lesson goes on by itself.
 If the learner asks a question, answer it briefly, then bring them back to where the lesson was. If they say "start the lesson", begin at step 1.
 
 NEVER:
@@ -123,7 +124,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-13g";
+const ENGINE = "2026-12-13h";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
