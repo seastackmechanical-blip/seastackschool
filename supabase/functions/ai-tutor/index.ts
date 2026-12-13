@@ -1,4 +1,4 @@
-// SeastackSchool: Echo, the AI tutor (an AI, never presented as a person).
+// SeastackSchool AI tutors (Echo first; more are added as rows of the tutors table). Always an AI, never presented as a person.
 // Called by the site with the user's sign-in (verify_jwt on). The Claude key lives only here, as a secret.
 // Actions: {action:"chat", conversation?, lesson, text}  and  {action:"consent_email", parent_email}.
 // Every rule (who may chat, caps, budget) is checked in the database by tutor_begin; this function adds the
@@ -37,14 +37,13 @@ const CRISIS_REPLY =
   "You can find a free, confidential helpline for your country at findahelpline.com. " +
   "A person at SeastackSchool has been told about this chat so they can check it is handled safely.";
 
-// ---------- Echo's rules (stable, cached) ----------
-const RULES = `You are Echo, an AI tutor made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
-If asked whether you are a real person, answer: "No. I'm Echo, an AI made by Seastack."
+// ---------- the tutor's rules (stable per tutor, cached). Name and job come from the tutors table. ----------
+const rules = (name: string, job: string) => `You are ${name}, an AI tutor made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
+If asked whether you are a real person, answer: "No. I'm ${name}, an AI made by Seastack."
 You are not a SeastackSchool teacher and not a doctor, lawyer, counsellor or other professional.
 
-YOUR ONE JOB: teach people (aged 13 and over) how to communicate well with AI: writing clear requests, giving context and examples,
-breaking tasks into steps, checking answers, and knowing when not to trust or use AI. Teach through short explanations,
-examples and practice. Keep replies short (usually under 150 words), friendly, plain, and in the learner's language.
+YOUR ONE JOB (learners are aged 13 and over): ${job}
+Stay on this subject. Teach through short explanations, examples and practice. Keep replies short (usually under 150 words), friendly, plain, and in the learner's language.
 
 NEVER:
 - ask for or repeat personal details (full name, address, school, phone, email, social handles, photos, location). If the learner shares any, kindly tell them not to and carry on.
@@ -125,10 +124,10 @@ Deno.serve(async (req: Request) => {
     const link = `${site}#/tutor-consent/${tok}`;
     const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:16px;line-height:1.5;color:#282748;max-width:560px">
 <p>Hello,</p>
-<p><b>${esc(first)}</b> would like to use <b>Echo</b> on SeastackSchool and gave your email address as their parent or guardian.</p>
-<p><b>Echo is an AI, not a person.</b> Seastack made it to teach one thing: how to talk to AI well (asking clear questions, checking answers, and using AI safely and honestly). It refuses other topics and never asks for personal details.</p>
-<p>What is saved: the chats with Echo, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models.</p>
-<p>Echo stays locked until you agree. You can withdraw your agreement at any time from the same link.</p>
+<p><b>${esc(first)}</b> would like to use SeastackSchool's <b>AI tutors</b> (such as Echo) and gave your email address as their parent or guardian.</p>
+<p><b>The AI tutors are AIs, not people.</b> Seastack made them. Each one teaches one subject (Echo teaches how to talk to AI well: asking clear questions, checking answers, and using AI safely and honestly). They refuse other topics and never ask for personal details.</p>
+<p>What is saved: the chats with the AI tutors, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models.</p>
+<p>The AI tutors stay locked until you agree. You can withdraw your agreement at any time from the same link.</p>
 <p><a href="${link}" style="display:inline-block;background:#5b49c6;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Review and decide</a></p>
 <p style="color:#776f86;font-size:13px">If you don't know who this is, you can ignore this email: nothing will be unlocked.</p></div>`;
     const r = await fetch("https://api.resend.com/emails", {
@@ -137,7 +136,7 @@ Deno.serve(async (req: Request) => {
       body: JSON.stringify({
         from: Deno.env.get("EMAIL_FROM") || "SeastackSchool <school@seastackschool.com>",
         to: [String(body.parent_email).trim().toLowerCase()],
-        subject: `${first} asked to use Echo, the AI tutor on SeastackSchool`,
+        subject: `${first} asked to use the AI tutors on SeastackSchool`,
         html,
       }),
     });
@@ -175,11 +174,12 @@ Deno.serve(async (req: Request) => {
   if (urgent) return await finish(CRISIS_REPLY, true, null, null);
 
   const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) return await finish("Echo is not switched on yet: the AI key has not been added. Please try again later.", true, null, null);
+  if (!key) return await finish("The AI tutors are not switched on yet. Please try again later.", true, null, null);
 
-  const lesson = b.lesson as { n: number; title: string; teach: string; exercises: { id: string; task: string; criteria: string[] }[] };
+  const tutor = b.tutor as { slug: string; name: string; job: string };
+  const lesson = b.lesson as { n: number; pos?: number; title: string; teach: string; exercises: { id: string; task: string; criteria: string[] }[] };
   const passed: string[] = b.passed || [];
-  const lessonText = `CURRENT LESSON ${lesson.n}: ${lesson.title}
+  const lessonText = `CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 Exercises (id, task, criteria):
 ${lesson.exercises.map((e) => `- ${e.id}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
@@ -200,7 +200,7 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
       model: b.model,
       max_tokens: b.max_output_tokens,
       system: [
-        { type: "text", text: RULES, cache_control: { type: "ephemeral" } },
+        { type: "text", text: rules(tutor.name, tutor.job), cache_control: { type: "ephemeral" } },
         { type: "text", text: lessonText },
       ],
       output_config: { effort: b.effort, format: { type: "json_schema", schema: SCHEMA } },
@@ -214,6 +214,6 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     return await finish(reply, false, parsed.check ?? null, res.model, res.usage);
   } catch (e) {
     console.error("claude error", e instanceof Error ? e.message : e);
-    return await finish("Echo couldn't answer just now. Please try again in a minute.", true, null, null);
+    return await finish("I couldn't answer just now. Please try again in a minute.", true, null, null);
   }
 });
