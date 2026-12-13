@@ -2,7 +2,7 @@
 // then open http://localhost:3100/?as=student#/school-preview   (as=visitor, student or staff)
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".webmanifest": "application/manifest+json", ".vrm": "model/gltf-binary" };
 http.createServer((q, r) => {
   const name = decodeURIComponent(new URL(q.url, "http://x").pathname).replace(/^\/+/, "") || "index.html", file = path.join(root, name);
   if (name === "preview-mock.js") { r.writeHead(200, { "content-type": types[".js"] }); return r.end("window.SC_DATA=" + fs.readFileSync(path.join(root, "scripts/preview-data.json"), "utf8") + ";\n" + fs.readFileSync(path.join(root, "scripts/preview-mock.js"), "utf8")); }

@@ -9,3 +9,6 @@ play/*.aab
 scripts/preview-data.json
 scripts/lesson-steps.mjs
 node_modules/
+
+# 3D test figure: for tests on this PC only
+vendor/3d/model/

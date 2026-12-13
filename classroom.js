@@ -244,7 +244,7 @@ function scTeach(c){
   if(lvOn()&&!LV.hold) return lvTeach(c);
   const t=c.teacher, nm=esc(t.name), m=scSaid(), last=scLast(), off=scOff()?"disabled":"", mood=T.sending?"think":SC.step===3&&last&&scPassed(last.check_result)?"happy":m&&!SC.ask?"talk":"";
   const q=(txt,say)=>`<button type="button" class="b g s" ${off} onclick="scSend('${say}')">${txt}</button>`;
-  return `<div class="teach">${scFace(t,118,null,mood)}<div class="bub"><span>${nm}, AI teacher, not a person</span><div class="words" aria-live="polite">${SC.ask?"Of course. The board stays where it is. What would you like?":T.sending?"Thinking…":esc(m?m.body:SC.step===0&&T.msgs.length?"Read the board again, and ask me about anything that is not clear.":SC_SAY[SC.step])}</div>
+  return `<div class="teach">${lvFace(t,118,mood)}<div class="bub"><span>${nm}, AI teacher, not a person</span><div class="words" aria-live="polite">${SC.ask?"Of course. The board stays where it is. What would you like?":T.sending?"Thinking…":esc(m?m.body:SC.step===0&&T.msgs.length?"Read the board again, and ask me about anything that is not clear.":SC_SAY[SC.step])}</div>
     ${SC.ask?`<div class="row">${q("Make it simpler","Please make this simpler. I did not follow it.")}${q("Show another example","Please show me another example on the board.")}${q("I am lost","I am lost. Please start this idea again from the beginning, on the board.")}<button type="button" class="b g s" onclick="scOwn()">Ask my own question</button>${lvOn()?"":`<button type="button" class="b am s" onclick="scAsk(false)">Carry on</button>`}</div>`:""}</div></div>`;
 }
 function scCtl(c){
