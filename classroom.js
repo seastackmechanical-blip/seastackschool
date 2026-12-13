@@ -150,9 +150,10 @@ async function scSend(text,key,scene){
     if(k.board){ SC.bm=d.reply.id; SC.view="board" }
   }
   SC.moved=true; scPlace(at,SC.step);
-  if(scMem("voice")||(LV.led&&!LV.mute)) tutorSpeak(document.createElement("button"),d.reply.id);
+  const aloud=(LV.led||lvOn())&&!LV.mute; if(scMem("voice")||aloud) tutorSpeak(document.createElement("button"),d.reply.id);
   await scLoad(true); render(); scLogEnd(); const now=scLessonAt(at); SC.rec=null; if(now) scPull(now,at);
   if(k.exercise||k.board) window.scrollTo(0,0);
+  if(aloud&&k.exercise) lvSum();
 }
 function scChat(e){ e.preventDefault(); const b=$("#echo-text"), k=b.dataset.k, v=b.value; if(!v.trim()) return; scKeep(k,""); scSend(v,k) }
 function scAnswer(id){ const k=SC.key+":"+id, v=scDraft(k); if(!v.trim()) return toast("Write your answer first"); scSend(`Exercise ${id}. My answer:\n${v}`,k) }

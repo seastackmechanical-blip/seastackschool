@@ -147,3 +147,6 @@ body.sc-on{background:#fff}
 .sc .lv-wait{opacity:.16;transition:opacity .6s} .sc .lv-now{outline:4px solid var(--amber);outline-offset:6px;border-radius:12px;transition:outline-color .3s} 
 .sc .teach .lv-words>span{display:inline;font-size:inherit;color:inherit} .sc .teach .lv-words>span.on{background:var(--amber);color:var(--midnight);border-radius:5px} .sc .lv-talk .mouth{animation:sc-talk .22s infinite alternate} .sc .teach .bub label.f{color:#fff} .sc .teach .bub input{max-width:100%}
 .sc .board:has(.lv-words) .teach{padding-top:16px}
+.sc .canvas{position:relative} .sc .lv-hand{position:absolute;left:0;top:0;z-index:3;pointer-events:none;transition:transform .7s cubic-bezier(.3,.9,.3,1);filter:drop-shadow(0 2px 3px rgba(23,18,58,.35))}
+.sc .lv-now{animation:lv-in .5s ease-out} @keyframes lv-in{from{outline-color:transparent;transform:scale(.985)}to{transform:none}} .sc .ctl.lv-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .sc .ctl.lv-ask p{flex:1 1 100%;margin:0}
+@media (prefers-reduced-motion:reduce){ .sc .lv-hand{transition:none} .sc .lv-now{animation:none} }

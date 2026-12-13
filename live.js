@@ -2,7 +2,7 @@
    For every AI teacher. A lesson can carry its own script in steps.live; without one, the script is made from the lesson's Explain and Show.
    A line: {s: step 0 or 1, say: words, see: text on the board to point at, lab: settings of the lab, ask: true when the teacher waits for an answer, mood, slow}
    The words are always written as well. The voice is the browser's own: no outside service and no cost. */
-const LV = {on:false,hold:false,asked:false,n:0,key:"",run:0,mute:false,busy:false,lines:[],pre:""};
+const LV = {on:false,hold:false,asked:false,n:0,key:"",run:0,mute:false,busy:false,lines:[],pre:"",lost:0,ease:1,ear:false,earAsk:false,hand:null};
 // each teacher's way of speaking; a new teacher works without a line here
 const LV_VOICE = {echo:{rate:1,pitch:1.08}, vector:{rate:.93,pitch:.88}};
 function lvLines(l){
@@ -17,10 +17,27 @@ function lvLines(l){
 }
 const lvHush = () => { LV.run++; LV.busy=false; clearTimeout(LV.timer); if(window.speechSynthesis) speechSynthesis.cancel(); T.speaking=null };
 const lvOn = () => LV.on&&LV.key===SC.key;
-function lvStart(){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:lvLines(l),slug:c.slug,pre:""}); lvGo(0) }
-function lvStop(){ lvHush(); LV.on=LV.hold=LV.asked=false }
+// the opening changes with the student: what was done last time, and whether this lesson is new or a second visit
+function lvOpen(l){
+  const d=scDone(), all=((SC.st&&SC.st.state.lessons)||[]).filter(x=>x.tutor===l.tutor), prev=all.find(x=>x.pos===l.pos-1), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length;
+  if(ex.length&&got===ex.length) return {s:0,say:`Good to see you again. You have already finished this lesson, so this is a second look. I will go through it once more, and you stop me where it was not clear.`,mood:"happy"};
+  if(got) return {s:0,say:`Welcome back. You have done ${got} of the ${ex.length} exercises in this lesson. Let us look at the idea once more, and then you finish the rest.`};
+  if(!prev) return null;
+  return {s:0,say:scLessonDone(prev,d)?`Good to see you again. Last time you finished ${prev.title}. Today builds on it.`:`Good to see you again. Last time we started ${prev.title}, and you still have work open there. We can go on today, and you can return to it later.`,mood:"happy"};
+}
+const lvRate = () => (+scMem("lv-speed")||1)*LV.ease;
+function lvSpeed(){ const now=+scMem("lv-speed")||1; scMem("lv-speed",now===1?"0.85":now<1?"1.15":""); lvGo(LV.n) }
+function lvStart(){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); const o=lvOpen(l); Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:(o?[o]:[]).concat(lvLines(l)),slug:c.slug,pre:"",lost:0,ease:1,hand:null}); lvGo(0) }
+// twice "say it again" or "stop": the teacher slows down without being asked
+function lvLost(){ if(++LV.lost===2&&LV.ease===1){ LV.ease=.88; LV.pre="I will go a little slower now. " } }
+function lvAgain(){ lvLost(); lvGo(LV.n-1) }
+function lvStop(){ lvHush(); lvEar(false); LV.on=LV.hold=LV.asked=LV.earAsk=false }
 // after the talk the teacher keeps leading: gives the exercise aloud, and the marked answer is spoken too
-function lvTell(t){ if(LV.mute||!window.speechSynthesis) return; const u=new SpeechSynthesisUtterance(t), v=LV_VOICE[LV.slug]||{}, lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=v.rate||1; u.pitch=v.pitch||1; speechSynthesis.speak(u) }
+function lvVoice(t,rate){ const u=new SpeechSynthesisUtterance(t), v=LV_VOICE[LV.slug]||{}, lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=rate||(v.rate||1)*lvRate(); u.pitch=v.pitch||1; return u }
+function lvTell(t){ if(LV.mute||!window.speechSynthesis) return; LV.heard=t; speechSynthesis.speak(lvVoice(t)) }
+// when the work is marked: say where the student stands and what comes next
+function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=scDone(), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length, next=((SC.st&&SC.st.state.lessons)||[]).find(x=>x.tutor===l.tutor&&x.pos===l.pos+1);
+  if(ex.length&&got===ex.length) lvTell(`That was the last exercise of this lesson. ${next?`Next time: ${next.title}.`:"This was the last lesson of the course."}`); else if(got) lvTell(`That is ${got} of ${ex.length} exercises done.`) }
 function lvEnd(){ lvStop(); LV.led=true; scStep(2); const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
@@ -29,17 +46,44 @@ function lvGo(n){
   LV.busy=true; render(); lvSay(x);
 }
 function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },x.wait||(x.lab?1800:700)); lvMouth(false) }
+const lvParts = t => t.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g)||[t];
 function lvSay(x){
-  const run=LV.run, text=LV.pre+x.say, live=f=>(...a)=>{ if(run===LV.run&&lvOn()) f(...a) }, words=text.split(/\s+/).length, v=LV_VOICE[LV.slug]||{};
-  const read=()=>{ LV.timer=setTimeout(live(()=>lvDone(x)),1200+words*360) };      // without sound: time to read it
-  if(LV.mute||!window.speechSynthesis) return read();
-  const u=new SpeechSynthesisUtterance(text), lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService);
-  if(me) u.voice=me; u.rate=(v.rate||1)*(x.slow?.86:1); u.pitch=v.pitch||1; let began=false;
-  u.onstart=live(()=>{ began=true; clearTimeout(LV.timer); lvMouth(true) });
-  u.onboundary=live(e=>{ if(e.name==="word"||!e.name) lvWord(e.charIndex) });
-  u.onend=live(()=>lvDone(x)); u.onerror=live(()=>{ clearTimeout(LV.timer); lvMouth(false); read() });
-  speechSynthesis.speak(u); LV.timer=setTimeout(live(()=>{ if(!began){ LV.run++; speechSynthesis.cancel(); const r=LV.run; LV.timer=setTimeout(()=>{ if(r===LV.run&&lvOn()) lvDone(x) },words*360) } }),2500);   // a device without a voice
+  const run=LV.run, text=LV.pre+x.say, ok=()=>run===LV.run&&lvOn(), v=LV_VOICE[LV.slug]||{}, rate=(v.rate||1)*(x.slow?.86:1)*lvRate(), count=t=>t.trim().split(/\s+/).length;
+  const read=t=>{ LV.timer=setTimeout(()=>{ if(ok()) lvDone(x) },(1200+count(t)*360)/lvRate()) };      // without sound: time to read it
+  LV.heard=text; if(LV.mute||!window.speechSynthesis) return read(text);
+  const parts=lvParts(text); let at=0, i=0, began=false;
+  const next=()=>{ if(!ok()) return; const p=parts[i++]; if(p===undefined) return lvDone(x); const off=at, u=lvVoice(p.trim(),rate); at+=p.length;
+    u.onstart=()=>{ if(!ok()) return; began=true; if(i===1) clearTimeout(LV.timer); lvMouth(true) };
+    u.onboundary=e=>{ if(ok()&&(e.name==="word"||!e.name)) lvWord(off+e.charIndex) };
+    u.onend=()=>{ if(!ok()) return; if(i<parts.length){ lvMouth(false); LV.timer=setTimeout(next,(/\?["”’)]*\s*$/.test(p)?720:300)/lvRate()) } else next() };
+    u.onerror=()=>{ if(!ok()) return; clearTimeout(LV.timer); lvMouth(false); read(parts.slice(i-1).join("")) };
+    speechSynthesis.speak(u);
+    if(i===1) LV.timer=setTimeout(()=>{ if(ok()&&!began){ LV.run++; speechSynthesis.cancel(); const r=LV.run; LV.timer=setTimeout(()=>{ if(r===LV.run&&lvOn()) lvDone(x) },count(text)*360) } },2500);   // a device without a voice
+  };
+  next();
 }
+/* ---------- speaking to the teacher: the browser's own speech service turns the voice into text; nothing is recorded by us ----------
+   While the teacher talks, the microphone also hears the teacher. Words that the teacher is saying are ignored; other words stop the teacher. */
+const lvCanHear = () => !!(window.SpeechRecognition||window.webkitSpeechRecognition);
+const lvWordsOf = t => String(t||"").toLowerCase().replace(/[^a-z0-9' ]+/g," ").split(/\s+/).filter(Boolean);
+function lvEcho(t){ const w=lvWordsOf(t); if(!w.length) return true; const m=scSaid&&scSaid(), ref=new Set(lvWordsOf((LV.heard||"")+" "+((m&&m.body)||""))); return w.filter(x=>ref.has(x)).length/w.length>=.6 }
+function lvEar(on){
+  if(LV.rec){ const r=LV.rec; LV.rec=null; try{ r.onend=null; r.abort() }catch(e){} }
+  LV.ear=!!on&&lvCanHear(); if(!LV.ear) return;
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition, r=LV.rec=new R(); r.lang=navigator.language||"en-GB"; r.continuous=true; r.interimResults=true;
+  r.onresult=e=>{ const res=e.results[e.results.length-1], t=(res[0].transcript||"").trim(); if(t) lvHear(t,res.isFinal) };
+  r.onerror=e=>{ if(e.error==="not-allowed"||e.error==="service-not-allowed"){ LV.rec=null; LV.ear=false; LV.earNo=true; render() } };
+  r.onend=()=>{ if(LV.rec===r&&LV.ear&&lvOn()){ try{ r.start() }catch(e){} } };
+  try{ r.start() }catch(e){}
+}
+function lvHear(t,done){
+  if(!lvOn()||T.sending) return;
+  if(LV.asked){ if(done&&!lvEcho(t)){ const b=$("#lv-a"); if(b){ b.value=t.slice(0,400); lvAnswer(new Event("submit")) } } return }
+  if(!LV.hold){ if(lvWordsOf(t).length>=2&&!lvEcho(t)){ lvLost(); lvHold(); LV.cut=true } if(!done) return }      // the student speaks over the teacher
+  if(LV.hold&&done&&!lvEcho(t)){ const cut=LV.cut; LV.cut=false; if(lvWordsOf(t).length>=4||!cut) scSend(t.slice(0,600)) }
+}
+function lvMic(){ if(LV.ear){ lvEar(false); return render() } if(scMem("lv-mic")){ lvEar(true); return render() } LV.earAsk=true; render() }
+function lvMicYes(yes){ LV.earAsk=false; if(yes){ scMem("lv-mic","1"); lvEar(true) } render() }
 const lvMouth = on => { const b=$(".sc .teach"); if(b) b.classList.toggle("lv-talk",on) };
 function lvWord(i){ document.querySelectorAll(".lv-words span").forEach(e=>e.classList.toggle("on",+e.dataset.i<=i&&i<+e.dataset.i+e.textContent.length)) }
 // point at the part of the board the teacher speaks about; what has not been said yet stays in the background
@@ -48,8 +92,14 @@ function lvShow(){
   LV.lines.forEach((x,i)=>{ if(x.s!==SC.step||!x.see) return; const w=flat(x.see); let el=null;
     box.querySelectorAll("h2,p,li,td,tr,b,span,button,.back").forEach(e=>{ if(flat(e.textContent).includes(w)&&(!el||el.contains(e))) el=e });
     if(!el) return; const b=el.closest(".duo>div,li,.pt")||el;
-    if(i===LV.n){ b.classList.remove("lv-wait"); b.classList.add("lv-now"); const r=b.getBoundingClientRect(); if(r.bottom>innerHeight-90||r.top<60) b.scrollIntoView({block:"center",behavior:scMem("still")?"auto":"smooth"}) }
+    if(i===LV.n){ b.classList.remove("lv-wait"); b.classList.add("lv-now"); const r=b.getBoundingClientRect(); if(r.bottom>innerHeight-90||r.top<60) b.scrollIntoView({block:"center",behavior:scMem("still")?"auto":"smooth"}); lvPoint(box,b) }
     if(i<=LV.n) seen.add(b); else if(!seen.has(b)) b.classList.add("lv-wait") });
+}
+function lvPoint(box,b){
+  const o=box.getBoundingClientRect(), r=b.getBoundingClientRect(), to={x:Math.max(0,r.left-o.left-14),y:r.top-o.top+Math.min(r.height/2,26)}, from=LV.hand&&LV.hand.k===LV.key+":"+SC.step?LV.hand:{x:o.width-30,y:-10};
+  let h=box.querySelector(".lv-hand"); if(!h){ h=document.createElement("span"); h.className="lv-hand"; h.setAttribute("aria-hidden","true"); h.innerHTML='<svg viewBox="0 0 40 40" width="34" height="34"><path d="M4 20h22M18 10l10 10-10 10" fill="none" stroke="#17123a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h22M18 10l10 10-10 10" fill="none" stroke="#ffc76a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>'; box.appendChild(h) }
+  h.style.transform=`translate(${from.x-30}px,${from.y-17}px)`; LV.hand={x:to.x,y:to.y,k:LV.key+":"+SC.step};
+  if(scMem("still")) h.style.transition="none"; requestAnimationFrame(()=>requestAnimationFrame(()=>{ h.style.transform=`translate(${to.x-30}px,${to.y-17}px)` }));
 }
 function lvHold(){ lvHush(); LV.hold=true; LV.asked=false; SC.ask=true; SC.said=false; render() }            // the student interrupts
 function lvBack(){ LV.pre=LV.n?"Back to where we were. ":""; lvGo(LV.asked||(LV.lines[LV.n]||{}).ask?LV.n+1:LV.n) }
@@ -60,11 +110,12 @@ function lvTeach(c){
     ${LV.asked?`<form class="stack" onsubmit="lvAnswer(event)"><label class="f">Your answer<input id="lv-a" maxlength="400" autocomplete="off" required></label><div class="row"><button class="b am s" ${scOff()?"disabled":""}>Answer</button><button type="button" class="b g s" onclick="lvGo(LV.n+1)">Carry on without answering</button></div></form>`:""}</div></div>`;
 }
 function lvCtl(){
-  const off=LV.n<1?"disabled":"";
-  if(LV.hold) return `<div class="ctl"><button type="button" class="b s" onclick="lvBack()" ${T.sending?"disabled":""}>Carry on with the lesson</button><span class="gap"></span><button type="button" class="b g s" onclick="lvStop();SC.ask=false;render()">Leave live teaching</button></div>`;
-  return `<div class="ctl"><button type="button" class="b s" onclick="lvHold()">Stop, I have a question</button>${LV.busy||LV.asked?`<button type="button" class="b g s" onclick="lvPause()" ${LV.asked?"disabled":""}>Pause</button>`:`<button type="button" class="b g s" onclick="lvGo(LV.n)">Carry on</button>`}<button type="button" class="b g s" ${off} onclick="lvGo(LV.n-1)">Say the last part again</button><button type="button" class="b g s" aria-pressed="${!LV.mute}" onclick="LV.mute=!LV.mute;lvGo(LV.n)">Sound</button>
+  const off=LV.n<1?"disabled":"", sp=+scMem("lv-speed")||1, mic=lvCanHear()?`<button type="button" class="b g s" aria-pressed="${LV.ear}" onclick="lvMic()">Microphone: ${LV.ear?"on":"off"}</button>`:"";
+  if(LV.earAsk) return `<div class="ctl lv-ask"><p class="sm">With the microphone on, you can stop the teacher and answer by speaking. Your browser's speech service turns your voice into text (in Chrome that is Google). SeastackSchool keeps no recording: only the words you say to the teacher are saved, like typed words.</p><button type="button" class="b s" onclick="lvMicYes(true)">Turn the microphone on</button><button type="button" class="b g s" onclick="lvMicYes(false)">No, I will type</button></div>`;
+  if(LV.hold) return `<div class="ctl"><button type="button" class="b s" onclick="lvBack()" ${T.sending?"disabled":""}>Carry on with the lesson</button>${LV.ear?`<span class="sub sm">Listening. Ask your question aloud, or type it.</span>`:""}${LV.earNo?`<span class="sub sm">The microphone is blocked in this browser.</span>`:""}<span class="gap"></span>${mic}<button type="button" class="b g s" onclick="lvStop();SC.ask=false;render()">Leave live teaching</button></div>`;
+  return `<div class="ctl"><button type="button" class="b s" onclick="lvHold()">Stop, I have a question</button>${LV.busy||LV.asked?`<button type="button" class="b g s" onclick="lvPause()" ${LV.asked?"disabled":""}>Pause</button>`:`<button type="button" class="b g s" onclick="lvGo(LV.n)">Carry on</button>`}<button type="button" class="b g s" ${off} onclick="lvAgain()">Say the last part again</button><button type="button" class="b g s" aria-pressed="${!LV.mute}" onclick="LV.mute=!LV.mute;lvGo(LV.n)">Sound</button><button type="button" class="b g s" onclick="lvSpeed()">Speed: ${sp===1?"normal":sp<1?"slower":"faster"}</button>${mic}
     <span class="gap"></span><span class="sub sm">Part ${LV.n+1} of ${LV.lines.length}</span><button type="button" class="b g s" onclick="lvStop();render()">Leave live teaching</button></div>`;
 }
 function lvPause(){ lvHush(); render() }
 addEventListener("hashchange",()=>{ LV.led=false; if(LV.on) lvStop() });
-document.addEventListener("visibilitychange",()=>{ if(document.hidden&&lvOn()&&!LV.hold&&!LV.asked){ lvHush(); render() } });   // nobody is watching: wait
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&LV.ear) lvEar(false); if(document.hidden&&lvOn()&&!LV.hold&&!LV.asked){ lvHush(); render() } });   // nobody is watching: wait
