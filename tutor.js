@@ -165,6 +165,7 @@ function tutorPage(){
         <form onsubmit="tutorSend(event)" style="display:flex;gap:8px;padding:12px;border-top:1px solid #e2d9e9">
           <label class="sr" for="echo-text">Message to ${esc(tu.name)}</label>
           <textarea id="echo-text" rows="2" maxlength="${g.max_input_chars||2000}" placeholder="Write to ${esc(tu.name)}…" style="flex:1;min-width:0;resize:vertical;padding:10px;border-radius:10px;border:1px solid #d9cfe2;font:inherit" onkeydown="if(event.key==='Enter'&&!event.shiftKey){tutorSend(event)}" ${why||T.sending?"disabled":""}></textarea>
+          ${(window.SpeechRecognition||window.webkitSpeechRecognition)?`<button type="button" id="echo-mic" class="btn ghost" aria-label="Speak instead of typing" title="Speak instead of typing" onclick="tutorListen()" style="padding:0 14px;font-size:20px" ${why||T.sending?"disabled":""}>🎤</button>`:""}
           <button class="btn" ${why||T.sending?"disabled":""}>Send</button></form>`}
       </section>
     </div>
@@ -478,3 +479,16 @@ function tutorSpeak(btn,id){
   T.speaking=id; btn.textContent="■ Stop"; ss.speak(u);
 }
 window.addEventListener("hashchange",()=>{ if(window.speechSynthesis) speechSynthesis.cancel(); if(window.T) T.speaking=null });
+
+/* voice typing: the browser turns speech into text in the box; the learner checks it and presses Send */
+function tutorListen(){
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition, box=document.getElementById("echo-text"), b=document.getElementById("echo-mic");
+  if(!R||!box) return;
+  if(T.rec){ T.rec.stop(); return }
+  const r=new R(); r.lang=navigator.language||"en-GB"; r.interimResults=true; r.continuous=false;
+  const start=box.value?box.value.replace(/s*$/," "):"";
+  r.onresult=e=>{ let t=""; for(const x of e.results) t+=x[0].transcript; box.value=(start+t).slice(0,box.maxLength>0?box.maxLength:2000) };
+  r.onerror=e=>{ if(e.error==="not-allowed") toast("Allow the microphone for this site to use voice typing.") };
+  r.onend=()=>{ T.rec=null; if(b){ b.textContent="🎤"; b.style.background="" } box.focus() };
+  T.rec=r; b.textContent="■"; b.style.background="#fde2e2"; r.start();
+}
