@@ -86,7 +86,7 @@ function bubble(m, first, tu){
     <div style="background:#fff;border:1px solid #e2d9e9;padding:10px 14px;border-radius:4px 16px 16px 16px;white-space:pre-wrap">${esc(m.body)}</div>
     ${checkBox(m.check_result)}
     ${first?`<div class="small muted" style="margin-top:4px">${esc(tu.name)} is an AI teacher, not a person. It can make mistakes: check anything important.</div>`:""}
-    ${m.id && m.id!=="tmp" && !m.fixed?`<button class="small" style="background:none;border:0;color:#8a7f99;text-decoration:underline;cursor:pointer;padding:4px 0" onclick="tutorReportOpen('${m.id}')">Report this answer</button>`:""}</div></div>`;
+    ${m.id && m.id!=="tmp" && window.speechSynthesis?`<button class="small" style="background:none;border:0;color:#5b49c6;font-weight:700;cursor:pointer;padding:4px 10px 4px 0" aria-label="Read this answer out loud" onclick="tutorSpeak(this,'${m.id}')">${T.speaking===m.id?"■ Stop":"🔊 Read out"}</button>`:""}${m.id && m.id!=="tmp" && !m.fixed?`<button class="small" style="background:none;border:0;color:#8a7f99;text-decoration:underline;cursor:pointer;padding:4px 0" onclick="tutorReportOpen('${m.id}')">Report this answer</button>`:""}</div></div>`;
 }
 function tutorIntro(tu){
   return `<div style="display:flex;gap:16px;align-items:center;margin-bottom:10px">${ECHO_SVG(64,tu.color,tu.name)}<div><h2 style="margin:0">Meet ${esc(tu.name)}, your AI teacher</h2>${AI_LABEL}</div></div>
@@ -464,3 +464,17 @@ function aiSchoolPage(){
 
 // tutor.js loads after accounts.js has drawn the first page
 if(["tutor","tutor-consent","certificate","ai-school"].includes(routeName()) || A.adminTab==="tutor") render();
+
+/* read an answer out loud with the device's own voice (free, nothing sent anywhere) */
+function tutorSpeak(btn,id){
+  const ss=window.speechSynthesis; if(!ss) return;
+  const was=T.speaking; ss.cancel(); T.speaking=null;
+  document.querySelectorAll('[aria-label="Read this answer out loud"]').forEach(b=>b.textContent="🔊 Read out");
+  if(was===id) return;
+  const m=(T.msgs||[]).find(x=>String(x.id)===String(id)); if(!m) return;
+  const u=new SpeechSynthesisUtterance(String(m.body||"").replace(/s+/g," "));
+  u.lang=document.documentElement.lang||"en"; u.rate=0.95;
+  u.onend=u.onerror=()=>{ if(T.speaking===id){ T.speaking=null; btn.textContent="🔊 Read out" } };
+  T.speaking=id; btn.textContent="■ Stop"; ss.speak(u);
+}
+window.addEventListener("hashchange",()=>{ if(window.speechSynthesis) speechSynthesis.cancel(); if(window.T) T.speaking=null });
