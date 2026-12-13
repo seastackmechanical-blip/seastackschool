@@ -65,7 +65,7 @@ const scLocked = (c,l) => !scGate().staff && !(c.access||{}).version && l.pos>(c
 /* ---------- shared frame ---------- */
 function scHead(night){
   const u=A.user, L=[["Learn","#/classes"],["AI School","#/school-preview",1],["Teach","#/studio"],["Help","#/help"]];
-  return `${SC_LIVE?"":`<div class="hidden-note">Hidden preview. Visitors cannot see this page.</div>`}<header class="top2 ${night?"night":""}"><div><a class="brand" href="#/"><img src="app/icon-192.png" width="38" height="38" alt="">SeastackSchool</a>
+  return `${SC_LIVE||!scAllowed()?"":`<div class="hidden-note">Hidden preview. Visitors cannot see this page.</div>`}<header class="top2 ${night?"night":""}"><div><a class="brand" href="#/"><img src="app/icon-192.png" width="38" height="38" alt="">SeastackSchool</a>
     <nav aria-label="Main">${L.map(([t,h,on])=>`<a href="${h}" ${on?'aria-current="page"':""}>${t}</a>`).join("")}</nav>
     <div class="row"><a class="b s ${u?"g":""}" href="#/account">${u?"My account":"Sign in"}</a></div></div></header>`;
 }
