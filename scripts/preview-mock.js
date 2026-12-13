@@ -34,13 +34,15 @@ window.SC_PREVIEW = true;
     staff_exam_bank:()=>[{code:"sample-1",version:1,skill:"Sample skill one",kind:"question",task:Q[0],criteria:["Sample point one"],note:"Sample note"}], staff_exam_find:()=>[{...OPEN,status:"decided"}],
     tutor_limits:()=>window.SC_LIMITS||{day_left:34,month_left:200,finish:[]}, staff_lesson_usage:()=>({sittings:12,usual:19,high:31,most:38,minutes:41,per45:21}), my_learning_data:()=>({about:'Sample only',chats:[]}),
     staff_faculty_quality:()=>[{slug:"echo",name:"Echo",marks:240,corrected:3,appeals:2,upheld:1,pairs:60,differ:2,replies:400,reports:1,lessons:12,stuck:1,cost:1.4}],
-    tutor_work_get:a=>({work:work()[a.p_lesson]||null,level:{level:"partly",weak:[]}}),
+    tutor_work_get:a=>({work:work()[a.p_lesson]||null,level:{level:"partly",weak:[]},proof:!!window.SC_SCENE,challenge:window.SC_SCENE||null}),
     tutor_work_save:a=>{ const w=work(), o=w[a.p_lesson]||{step:0,drafts:{},note:""}; w[a.p_lesson]={...o,...a.p,drafts:{...o.drafts,...a.p.drafts}}; localStorage.setItem("mock-account",JSON.stringify(w)); return null },
     tutor_my_record:()=>REC, staff_student_record:()=>REC,
     staff_school_office:()=>({mine:["student_records"],staff:[{email:"boss@example.test",role:"boss",departments:[]},{email:"registrar@example.test",role:"admin",departments:["student_records"]}],lessons:24,approved:0,open_reports:1,students:0,enrolled:0,certificates:0,spent:{},teachers:[{slug:"echo",name:"Echo",subject:"AI conversation",budget:null,spent:1.4}]}),
     staff_tutor_list:()=>[], staff_tutor_cost_report:()=>({from:"2026-12-01",to:"2026-12-13",rows:[],invoices:[],cohorts:[]}),
     staff_tutor_overview:()=>({settings:{model:"x",daily_cap:300,monthly_cap:1500,monthly_budget_usd:100,max_output_tokens:700},spent_month:1,spent_today:1,messages_month:1,learners_month:1,top:[],testers:[],
       reports:[{id:"r1",kind:"report",reason:"wrong",details:"The sum looks wrong",answer_copy:"Practice answer",context:ctx,status:"open",created_at:"2026-12-13T10:00:00Z",reporter:"Practice student"}]}),
+    reviewer_home:()=>({boss:key==="staff",two_step:true,courses:key==="staff"||window.SC_REVIEWER?[{slug:"echo",subject:"AI conversation",teacher:"Echo",until:window.SC_REVIEWER?"2027-03-01":null}]:[],reviewers:[]}),
+    reviewer_pack:()=>({subject:"AI conversation",version:"v1",review:null,rules:{time_limit_min:120,pass_mark:70,min_per_skill:50,max_attempts:2,retake_wait_days:7},skills:SK,questions:[{code:"sample-1",kind:"question",task:Q[0],criteria:["Sample point one"],note:"Sample note"}],lessons:[{n:1,pos:1,title:"Practice lesson",version:"v1",teach:"Sample teaching text.",steps:{explain:"Sample text.",show:null},exercises:[{id:"1a",task:"Sample task.",criteria:["Sample point"]}],challenges:[{task:"Sample new situation.",criteria:["Sample point"],note:"Sample note"}],review:null}]}), reviewer_decide:()=>null,
     staff_lesson_reviews:()=>[1,2,3].map(n=>({n,pos:n,tutor:"echo",course:"AI conversation",teacher:"Echo",title:"Practice lesson "+n,version:"v"+n,reviews:n===1?[{version:"v1",reviewer:"Sample reviewer",qualification:"Sample only",decision:"approved",notes:"",on:"2026-12-13"}]:n===2?[{version:"old",reviewer:"Sample reviewer",qualification:"Sample only",decision:"approved",notes:"",on:"2026-12-01"}]:[]}))
   };
   window.supabase = {createClient:()=>({
@@ -50,6 +52,7 @@ window.SC_PREVIEW = true;
     functions:{invoke:async(f,{body})=>{
       await new Promise(r=>setTimeout(r,500));
       if(body.action==="exam_mark"){ const s=papers.find(x=>x.id===body.sitting); s.answers.forEach((a,i)=>{ a.marks=marks(i===0&&!!a.answer); a.comment="Sample comment." }); s.status="decided"; s.result={score:75,decision:"pass",skills:[{name:"Sample skill one",met:2,points:2,pct:100,lessons:[1,2]},{name:"Sample skill two",met:1,points:2,pct:50,lessons:[3]}]}; return {data:{ok:true,status:"decided"},error:null} }
+      if(body.challenge){ const pass=body.text.length>20, x=window.SC_SCENE; window.SC_SCENE=pass?null:{id:"k2",task:"Sample situation two: a different one."}; return {data:{ok:true,conversation:"c1",user_message:"u"+(++n),redacted:null,reply:{id:"a"+n,body:"Sample comment.",fixed:false,check:{step:4,exercise:"challenge",challenge:x.id,task:x.task,passed:pass,criteria:[{name:"Sample point one",met:true},{name:"Sample point two",met:pass}],tip:""}}},error:null} }
       const l=data.state.lessons.find(x=>x.n===body.lesson), m=String(body.text).match(/^Exercise (\w+)\. My answer:\n([\s\S]*)/), e=m&&exercises(l).find(x=>x.id===m[1]);
       let check={step:2,board:null}, text="Practice reply, written by hand. The real AI teacher answers here.";
       const want=String(body.text).match(/^draw (\w+)/i), kind=want?want[1].toLowerCase():/example|simpler|lost|start the lesson/i.test(body.text)?"compare":"";

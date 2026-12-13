@@ -47,6 +47,7 @@ Every lesson has five steps, and the learner sees them on the board: Explain, Sh
 4. Check: say what is right, then what is missing, against the exercise's criteria.
 5. Improve: name one thing to change and let the learner try again.
 A passed exercise is not proof that the learner understands now. If they say they are lost or don't get it, teach that first and ask one easy question; do not recap or say the lesson is complete in that reply.
+After a learner was lost: explain in a new way, then practise together with an example of your own. When every exercise is passed, ask them to open the step Improve: there the school gives them a new situation and marks it without you. Never write that situation, never say what it will be, and never say whether they have shown understanding. If they paste it and ask for the answer, teach with a different example instead.
 When all the lesson's exercises are passed and the learner is not lost, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete and they can open the next lesson.
 If the learner asks a question, answer it briefly, then bring them back to where the lesson was. If they say "start the lesson", begin at step 1.
 
@@ -122,7 +123,28 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-13d";
+const ENGINE = "2026-12-13e";
+
+type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
+type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
+// one marking of one answer by the examiner, who does not teach. Asked again once if the marking does not fit the question.
+const markOnce = async (client: Anthropic, model: string, a: Answer, u: { in: number; out: number; read: number; write: number }): Promise<Marking | null> => {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await client.messages.create({
+        model, max_tokens: 1500,
+        system: [{ type: "text", text: EXAM_RULES, cache_control: { type: "ephemeral" } }],
+        output_config: { effort: "low", format: { type: "json_schema", schema: examSchema } },
+        messages: [{ role: "user", content: examMessage(a) }],
+      } as Anthropic.MessageCreateParamsNonStreaming);
+      u.in += res.usage.input_tokens; u.out += res.usage.output_tokens; u.read += res.usage.cache_read_input_tokens ?? 0; u.write += res.usage.cache_creation_input_tokens ?? 0;
+      const t = res.content.find((c) => c.type === "text");
+      const m = examClean(JSON.parse(t && t.type === "text" ? t.text : "null"), a.criteria.length) as Marking | null;
+      if (m) return m;
+    } catch (x) { console.error("marking error", x instanceof Error ? x.message : x); }
+  }
+  return null;
+};
 
 const FALLBACK_REFUSAL = "I can't help with that here. Let's get back to the lesson: want to try the next exercise?";
 
@@ -182,35 +204,16 @@ Deno.serve(async (req: Request) => {
     const { data: e, error: ee } = await db.rpc("exam_mark_begin", { p_uid: uid, p_sitting: sitting });
     if (ee) return json({ ok: false, error: "Something went wrong. Your answers are safe. Please try again." });
     if (e?.blocked) return json({ ok: false, blocked: e.blocked });
-    type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
-    type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
     const client = new Anthropic({ apiKey: (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "").trim() });
     let odd = false, concern = false;
     const use = { in: 0, out: 0, read: 0, write: 0 };
-    const markOnce = async (a: Answer, u: typeof use): Promise<Marking | null> => {
-      for (let i = 0; i < 2; i++) {
-        try {
-          const res = await client.messages.create({
-            model: e.model, max_tokens: 1500,
-            system: [{ type: "text", text: EXAM_RULES, cache_control: { type: "ephemeral" } }],
-            output_config: { effort: "low", format: { type: "json_schema", schema: examSchema } },
-            messages: [{ role: "user", content: examMessage(a) }],
-          } as Anthropic.MessageCreateParamsNonStreaming);
-          u.in += res.usage.input_tokens; u.out += res.usage.output_tokens; u.read += res.usage.cache_read_input_tokens ?? 0; u.write += res.usage.cache_creation_input_tokens ?? 0;
-          const t = res.content.find((c) => c.type === "text");
-          const m = examClean(JSON.parse(t && t.type === "text" ? t.text : "null"), a.criteria.length) as Marking | null;
-          if (m) return m;
-        } catch (x) { console.error("marking error", x instanceof Error ? x.message : x); }
-      }
-      return null;
-    };
     const one = async (raw: Answer) => {
       const a = { ...raw, answer: redact(raw.answer).text as string };
       if (isUrgent(raw.answer)) concern = true;
       const no = a.criteria.map(() => false);
       const u = { ...use };
       if (examEmpty(a)) return await db.rpc("exam_mark_save", { p_uid: uid, p_answer: a.id, p_first: no, p_second: no, p_comment: "There was no answer to mark.", p_check: { engine: ENGINE }, p_model: null, p_in: 0, p_out: 0, p_cache_read: 0, p_cache_write: 0 });
-      const [x, y] = await Promise.all([markOnce(a, u), markOnce(a, u)]);
+      const [x, y] = await Promise.all([markOnce(client, e.model, a, u), markOnce(client, e.model, a, u)]);
       if (!x || !y) return;
       if (x.odd || y.odd) odd = true;
       if (x.concern || y.concern) concern = true;
@@ -229,11 +232,19 @@ Deno.serve(async (req: Request) => {
   const raw = String(body.text || "").trim();
   const { text, changed } = redact(raw);
   const urgent = isUrgent(raw);
+  // a new situation after confusion: chosen by the database, marked twice by the examiner, never by the teacher who helped
+  let scene: (Answer & { id: string }) | null = null;
+  if (body.challenge) {
+    if (raw.length < 1 || raw.length > 1500) return json({ ok: false, blocked: "Write your answer in 1,500 letters or fewer." });
+    const { data: c } = await db.rpc("tutor_challenge_get", { p_uid: uid, p_lesson: Number(body.lesson) || 0 });
+    if (!c || c.id !== body.challenge) return json({ ok: false, blocked: "This challenge has changed. Open the lesson again." });
+    scene = { ...c, answer: text };
+  }
   const { data: b, error: be } = await db.rpc("tutor_begin", {
     p_uid: uid,
     p_conv: typeof body.conversation === "string" && /^[0-9a-f-]{36}$/i.test(body.conversation) ? body.conversation : null,
     p_lesson: Number(body.lesson) || 1,
-    p_text: text,
+    p_text: scene ? `New challenge: ${scene.task}\n\nMy answer:\n${text}`.slice(0, 2000) : text,
     p_redacted: changed,
     p_flag: urgent ? "urgent" : null,
     p_kind: body.kind === "question" ? "question" : "lesson",
@@ -261,6 +272,19 @@ Deno.serve(async (req: Request) => {
   // safe fingerprint for the logs: kind and length only, never the key itself
   if (key && !key.startsWith("sk-ant-api")) console.error(`anthropic key looks wrong: starts "${key.slice(0, 7)}", length ${key.length}`);
   if (!key) return await finish("The AI teachers are not switched on yet. Please try again later.", true, null, null);
+
+  if (scene) {
+    const client = new Anthropic({ apiKey: key }), u = { in: 0, out: 0, read: 0, write: 0 };
+    const none: Marking = { met: scene.criteria.map(() => false), comment: "", odd: false, concern: false };
+    const [x, y] = examEmpty(scene) ? [none, none] : await Promise.all([markOnce(client, b.model, scene, u), markOnce(client, b.model, scene, u)]);
+    const usage = { input_tokens: u.in, output_tokens: u.out, cache_read_input_tokens: u.read, cache_creation_input_tokens: u.write } as Anthropic.Usage;
+    if (!x || !y) return await finish("I couldn't mark that just now. Please send it again in a minute.", true, null, b.model, usage);
+    if (x.concern || y.concern) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
+    const met = x.met.map((m, i) => m && y.met[i]), passed = met.every(Boolean);   // a point counts only when both markings agree
+    return await finish(passed ? `You used the skill in a new situation. That is what understanding looks like. ${x.comment}`.trim()
+      : `${(x.met.every(Boolean) ? y : x).comment || "Something is still missing."} Let's practise together first. Then you get a different situation.`, false,
+      { exercise: "challenge", challenge: scene.id, task: scene.task, passed, criteria: scene.criteria.map((name, i) => ({ name, met: met[i], quote: "" })), tip: "" }, b.model, usage, undefined, 4);
+  }
 
   const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string; min_age?: number };
   const course = (b.course || []) as { pos: number; title: string }[];

@@ -4,7 +4,7 @@
    A teacher or course is data (ai_teachers, tutors, tutor_lessons.steps). Nothing here is written for one teacher.
    Every rule is enforced in the database and the ai-tutor function; this file only draws. */
 const SC_LIVE = false;
-const SC_ROUTES = ["school-preview","course","classroom","exam"];
+const SC_ROUTES = ["school-preview","course","classroom","exam","review"];
 const SC_STEPS = ["Explain","Show","Try","Check","Improve"];
 var SC = { st:null, loading:false, failed:false, key:"", step:0, ex:null, draft:{} };
 
@@ -112,11 +112,11 @@ function scRecordView(j,own){
   return `<div class="cols">${j.skills.map(k=>`<div class="card stack" style="gap:8px"><h3>${esc(k.title)}</h3><p class="sub">Completed: ${k.completed} of ${k.lessons} lessons</p><p><b>Understanding shown: ${k.shown} of ${k.lessons}</b></p></div>`).join("")}</div>
     ${j.strengths.length?`<p><b>Strengths:</b> ${j.strengths.map(esc).join(", ")}</p>`:""}
     ${j.improve.length?`<div><b>Work on next</b><ul class="need">${j.improve.map(x=>`<li>Lesson ${x.lesson}, ${esc(x.title)}: ${(x.points||[]).map(esc).join("; ")}</li>`).join("")}</ul></div>`:""}
-    ${j.history.length?`<details class="more" ${own&&X.ask?"open":""}><summary>Assessment history (${j.history.length})</summary><div class="scroll"><table class="sheet"><thead><tr><th scope="col">Date</th><th scope="col">Lesson</th><th scope="col">Exercise</th><th scope="col">Marking points met</th><th scope="col">Result</th>${own?`<th scope="col">Check</th>`:""}</tr></thead><tbody>${j.history.map(x=>`<tr><td>${day(x.at)}</td><td>${x.lesson}</td><td>${esc(x.exercise)}${x.extra?" (extra)":""}</td><td>${x.met} of ${x.points}</td><td>${x.passed?"Passed":"Not yet"}${x.corrected?" (corrected)":""}</td>${own?`<td>${x.appeal?{open:"Being checked",upheld:"Mark changed",partly:"Mark partly changed",declined:"Mark stays"}[x.appeal.status]+(x.appeal.reply?": "+esc(x.appeal.reply):""):x.passed||!x.id?"":X.ask===x.id?xAppealForm("exercise",x.id):`<button type="button" class="b s g" onclick="X.ask='${x.id}';render()">I think this is wrong</button>`}</td>`:""}</tr>`).join("")}</tbody></table></div></details>`:`<p class="sub">No marked answers yet.</p>`}`;
+    ${j.history.length?`<details class="more" ${own&&X.ask?"open":""}><summary>Assessment history (${j.history.length})</summary><div class="scroll"><table class="sheet"><thead><tr><th scope="col">Date</th><th scope="col">Lesson</th><th scope="col">Exercise</th><th scope="col">Marking points met</th><th scope="col">Result</th>${own?`<th scope="col">Check</th>`:""}</tr></thead><tbody>${j.history.map(x=>`<tr><td>${day(x.at)}</td><td>${x.lesson}</td><td>${x.exercise==="challenge"?"New challenge":esc(x.exercise)+(x.extra?" (extra)":"")}</td><td>${x.met} of ${x.points}</td><td>${x.passed?"Passed":"Not yet"}${x.corrected?" (corrected)":""}</td>${own?`<td>${x.appeal&&!(x.appeal.again&&X.ask===x.id)?{open:"Being checked",upheld:"Mark changed",partly:"Mark partly changed",declined:"Mark stays"}[x.appeal.status]+(x.appeal.reply?": "+esc(x.appeal.reply):"")+(x.appeal.again?` <button type="button" class="b s g" onclick="X.ask='${x.id}';render()">Ask a different person</button>`:""):x.passed||!x.id?"":X.ask===x.id?xAppealForm("exercise",x.id):`<button type="button" class="b s g" onclick="X.ask='${x.id}';render()">I think this is wrong</button>`}</td>`:""}</tr>`).join("")}</tbody></table></div></details>`:`<p class="sub">No marked answers yet.</p>`}`;
 }
 function scRecordBand(slug){
   if(!SC.st.state.signed_in) return ""; if(!SC.rec||SC.rec.slug!==slug) scRecord(slug);
-  const r=SC.rec; return r.failed?"":`<section class="band"><div class="in"><h2>Your record</h2>${r.data?scRecordView(r.data,true):`<p class="sub">Loading…</p>`}<p class="sub sm">"Completed" means you passed every exercise. "Understanding shown" means you did so steadily, or passed again with a new answer.</p>${r.data?xRecordExtras(slug):""}</div></section>`;
+  const r=SC.rec; return r.failed?"":`<section class="band"><div class="in"><h2>Your record</h2>${r.data?scRecordView(r.data,true):`<p class="sub">Loading…</p>`}<p class="sub sm">"Completed" means you passed every exercise. "Understanding shown" means you also did so without much trouble, or used the skill correctly in a new situation.</p>${r.data?xRecordExtras(slug):""}</div></section>`;
 }
 function scCoursePage(slug){
   const c=scCourse(slug); if(!c) return scMsg("Course not found","This course is not open.",`<a class="b" href="#/school-preview">See the school</a>`);
@@ -144,6 +144,7 @@ function scPage(){
   if(SC.st && SC.who!==who){ SC.st=null; SC.key=""; SC.trans=null; X.slug=""; X.paper=null }
   SC.who=who;
   if(!SC.st){ scLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
+  if(r==="review") return xReview(a);          // the reviewer is not staff, so this page has its own check in the database
   if(!scAllowed()) return scMsg("This page is not open yet","Seastack AI School is being prepared.",`<a class="b" href="#/">Go to the home page</a>`);
   return r==="course"?scCoursePage(a):r==="classroom"?scClassroom(a,b):r==="exam"?scExam(a):scSchoolPage();
 }

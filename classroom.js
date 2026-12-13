@@ -43,6 +43,7 @@ async function scPull(l,at){
   let r; try{ r=await sb.rpc("tutor_work_get",{p_lesson:l.n}) }catch(e){ return }
   if(r.error||!r.data||SC.key!==at) return; const w=r.data.work, wait=scWaiting(l.n)||{}; let moved=false;
   if(JSON.stringify(SC.level)!==JSON.stringify(r.data.level)){ SC.level=r.data.level; moved=true }
+  if((SC.scene||{}).id!==(r.data.challenge||{}).id||SC.proof!==!!r.data.proof){ SC.scene=r.data.challenge; SC.proof=!!r.data.proof; moved=true }
   if(w){
     Object.entries(w.drafts||{}).forEach(([id,v])=>{ const k=at+":"+id; if((wait.drafts||{})[id]===undefined&&scDraft(k)!==v){ SC.draft[k]=v; scMem("draft:"+k,v); moved=true } });
     if(wait.note===undefined&&w.note&&w.note!==scMem("note:"+at)){ scMem("note:"+at,w.note); moved=true }
@@ -111,7 +112,7 @@ function scOwn(){ SC.ask=false; SC.tab="ask"; if(scNarrow.matches) SC.view="teac
 function scPick(slug,pos){ location.hash=`#/classroom/${slug}/${pos}` }
 const scLogEnd = () => setTimeout(()=>{ const b=$("#sc-log"); if(b) b.scrollTop=b.scrollHeight },30);
 async function scEnter(c,l){
-  Object.assign(SC,{key:c.slug+"/"+l.pos,ex:null,bm:null,said:true,ask:false,view:"board",lab:{},drawn:"",level:null,moved:false,tab:SC.tab||"practice"});
+  Object.assign(SC,{key:c.slug+"/"+l.pos,ex:null,bm:null,said:true,ask:false,view:"board",lab:{},drawn:"",level:null,scene:null,proof:false,moved:false,tab:SC.tab||"practice"});
   Object.assign(T,{msgs:[],conv:null,err:"",note:"",kind:"lesson",lesson:l.n,tutor:c.slug});
   SC.step=Math.min(4,Math.max(0,+scMem("step:"+SC.key)||0));
   scPull(l,SC.key); scLater(500);
@@ -123,13 +124,13 @@ async function scEnter(c,l){
 }
 
 /* ---------- talking to the teacher ---------- */
-async function scSend(text,key){
+async function scSend(text,key,scene){
   text=(text||"").trim(); if(!text || T.sending || scBlocked()) return;
   const who=(scCourse(T.tutor)||{teacher:{name:"Your teacher"}}).teacher.name, at=SC.key;
   T.sending=true; T.err=""; T.note=""; SC.ask=false; T.msgs.push({id:"tmp",role:"user",body:text}); render(); scLogEnd();
   let d={};
   try{
-    const r=await sb.functions.invoke(SC_FN,{body:{action:"chat",conversation:T.conv,lesson:T.lesson,kind:"lesson",step:SC.step,text}});
+    const r=await sb.functions.invoke(SC_FN,{body:{action:"chat",conversation:T.conv,lesson:T.lesson,kind:"lesson",step:SC.step,text,challenge:scene}});
     d=r.data||{};
     if(r.error&&!r.data){ try{ d=await r.error.context.json() }catch(e){ d={} }
       if(r.error.context&&r.error.context.status===401) d={error:"Your sign-in has expired. Please sign in again and try once more."} }
@@ -142,7 +143,7 @@ async function scSend(text,key){
   if(d.redacted){ T.note=d.redacted; const m=await sb.from("tutor_messages").select("body").eq("id",d.user_message).maybeSingle(); if(m.data) mine.body=m.data.body }
   const k=d.reply.check||{}; T.msgs.push({id:d.reply.id,role:"assistant",body:d.reply.body,fixed:d.reply.fixed,check_result:d.reply.check});
   SC.said=true;
-  if(k.exercise){ SC.ex=k.exercise; SC.step=3; SC.bm=null; SC.view="board"; if(key) scKeep(key,k.passed?"":scMine(T.msgs[T.msgs.length-1])) }
+  if(k.exercise){ SC.ex=k.exercise; SC.step=3; SC.bm=null; SC.view="board"; if(key) scKeep(key,k.passed||scene?"":scMine(T.msgs[T.msgs.length-1])) }
   else {
     // the teacher moves the lesson on, but never takes the learner away from an answer they are writing
     const to=(k.step||0)-1; if(SC.step!==2&&SC.step!==4&&to>=0&&to<3&&!(k.board&&to===2)) SC.step=to;
@@ -168,7 +169,8 @@ function scLimit(){
 const scMarked = () => T.msgs.filter(m=>m.check_result&&m.check_result.exercise&&!m.hidden);
 const scLast = id => scMarked().filter(m=>!id||m.check_result.exercise===id).pop();
 const scPassed = k => k.passed&&!(k.criteria||[]).some(x=>!x.met);
-const scMine = m => { const a=T.msgs.slice(0,T.msgs.indexOf(m)).reverse().find(x=>x.role==="user"); return a?a.body.replace(/^Exercise \w+\. My answer:\n/,""):"" };
+const SC_NEW = /^New challenge: ([\s\S]*?)\n\nMy answer:\n/;
+const scMine = m => { const a=T.msgs.slice(0,T.msgs.indexOf(m)).reverse().find(x=>x.role==="user"); return a?a.body.replace(/^Exercise \w+\. My answer:\n/,"").replace(SC_NEW,""):"" };
 // the learner's own words, with the parts the teacher found marked in colour
 function scQuote(text,crit){
   const own=Array(text.length).fill(-1);      // which criterion each letter belongs to; a short quote inside a long one keeps its own colour
@@ -195,6 +197,14 @@ function scExercise(l,list,d,s,label){
       :`<div><b>A good answer</b><ul class="need">${e.criteria.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`}
     <div class="row"><button type="button" class="b" onclick="scAnswer('${esc(e.id)}')" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":label}</button><span class="sub sm" data-saved>${scSaved()}</span></div>`;
 }
+// after a hard start, a new situation shows whether the skill really moved across. The examiner marks it, not the teacher who helped.
+function scScene(c){
+  const x=SC.scene; if(!x) return ""; const k=SC.key+":new", v=scDraft(k);
+  return `<div class="example stack"><h3>New challenge</h3><p class="sub">This idea was hard at first. Use what you learned in a situation you have not seen. ${esc(c.teacher.name)} cannot help with this one, and you can try as often as you need.</p><p class="big">${esc(x.task)}</p>
+    <label class="f">Your answer<textarea rows="5" maxlength="1500" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
+    <div class="row"><button type="button" class="b" onclick="scSceneSend()" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":"Check my answer"}</button><button type="button" class="b g" onclick="scOwn()">Practise with ${esc(c.teacher.name)} first</button><span class="sub sm" data-saved>${scSaved()}</span></div></div>`;
+}
+function scSceneSend(){ const k=SC.key+":new", v=scDraft(k); if(!v.trim()) return toast("Write your answer first"); scSend(v,k,SC.scene.id) }
 function scBoard(c,l,d){
   const s=(SC.st.steps||{})[l.n]||{}, nm=esc(c.teacher.name), base=l.exercises||[], i=SC.step, bm=SC.bm&&T.msgs.find(x=>x.id===SC.bm&&!x.hidden), b=bm&&bm.check_result&&bm.check_result.board;
   const drawn=b?`<h2>${esc(b.title||"On the board")}</h2>${scDraw(b)}<div><button type="button" class="b g s" onclick="SC.bm=null;render()">${i<2?"Back to the lesson board":"Clear this drawing"}</button></div>`:"";
@@ -208,14 +218,18 @@ function scBoard(c,l,d){
   if(i===3){
     const last=scLast();
     if(!last) return `<h2>Nothing to check yet</h2><p class="big sub">Write your answer in Try first. ${nm} marks it here.</p>${s.hint?`<p class="tip"><b>A question to ask yourself:</b> ${esc(s.hint)}</p>`:""}<div><button type="button" class="b" onclick="scStep(2)">Go to Try</button></div>`;
-    const k=last.check_result, cr=k.criteria||[], pass=scPassed(k), miss=cr.filter(x=>!x.met).length, mine=scMine(last), more=base.some(e=>!d.has(l.n+":"+e.id));
+    const k=last.check_result;
+    if(k.exercise==="challenge"){ const ok=scPassed(k);
+      return `${drawn}<h2>${ok?"You can use this skill somewhere new":"Not yet. Let's practise"}</h2><p class="big">${esc(k.task||"")}</p><blockquote class="mine">${esc(scMine(last))}</blockquote>${scTicks((k.criteria||[]).map(x=>[x.name,x.met]))}
+      <div class="row">${ok?`<button type="button" class="b" onclick="scStep(4)">Continue</button>`:`<button type="button" class="b" onclick="scSend('Please help me practise this skill with a new example.')" ${scOff()?"disabled":""}>Practise with ${nm}</button><button type="button" class="b g" onclick="scStep(4)">Try a different situation</button>`}</div>`; }
+    const cr=k.criteria||[], pass=scPassed(k), miss=cr.filter(x=>!x.met).length, mine=scMine(last), more=base.some(e=>!d.has(l.n+":"+e.id));
     return `${drawn}<h2>${pass?"You have it all":miss===1?"Good start. One thing is missing":`Good start. ${miss} things are missing`}</h2>${mine?`<blockquote class="mine">${scQuote(mine,cr)}</blockquote>`:""}${scTicks(cr.map(x=>[x.name,x.met,x.met&&x.quote]))}${k.tip?`<p class="tip"><b>Tip:</b> ${esc(k.tip)}</p>`:""}
       <div class="row">${!pass?`<button type="button" class="b" onclick="scFix('${esc(k.exercise)}',${!base.some(e=>e.id===k.exercise)})">Fix one thing and try again</button>`:more?`<button type="button" class="b" onclick="SC.ex=null;scStep(2)">Next exercise</button>`:`<button type="button" class="b" onclick="SC.ex=null;scStep(4)">Go to Improve</button>`}</div>`;
   }
   const shown=SC.level&&SC.level.status==="shown", done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);
-  return `${drawn}<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>${done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"Your answers show that you understand it.":"To show that it has stayed with you, practise an exercise again with a new answer."} ${s.improve&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
+  return `${drawn}${!done&&SC.scene?"":`<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>`}${!done&&SC.scene?"":done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"Your answers show that you understand it.":SC.scene?"One thing is left: use the skill in a new situation.":""} ${s.improve&&!SC.scene&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
     ${done&&next?`<div><button type="button" class="b" onclick="scPick('${c.slug}',${next.pos})">Open lesson ${next.pos}: ${esc(next.title)}</button></div>`:""}
-    ${s.improve?scExercise(l,[s.improve],d,{},done?"Check the extra challenge":"Check my improvement"):!done?`<div><button type="button" class="b" onclick="SC.ex=null;scStep(2)">Go to the exercises</button></div>`:""}
+    ${SC.scene?scScene(c):s.improve?scExercise(l,[s.improve],d,{},done?"Check the extra challenge":"Check my improvement"):!done?`<div><button type="button" class="b" onclick="SC.ex=null;scStep(2)">Go to the exercises</button></div>`:""}
     ${done&&!next&&c.enabled!==false&&c.lessons.every(x=>scLessonDone(x,d))?certBox(c):""}`;
 }
 // start the next try from the learner's own words, not from an empty box
@@ -255,7 +269,7 @@ function scSide(c,l,d){
     <p class="sub sm">AI can make mistakes. Check anything important. Do not share personal details.</p>`;
   const how=SC.level&&{struggling:"Take your time. Ask for another example whenever you like.",partly:"You are getting there.",understands:"You have shown that you understand this."}[SC.level.level];
   const goals=`<h3>In this lesson you will show</h3>${how?`<p class="sub">${how}</p>`:""}${scGoals(l,d)}<p class="sub sm">A tick appears only when your own work shows it. Opening a step does not count.</p>`;
-  return phone?`${SC.step===4&&s.improve?`<h3>Make it better</h3>${scExercise(l,[s.improve],d,{},"Check my improvement")}`:`<h3>Your exercise</h3>${scExercise(l,l.exercises||[],d,s,"Check my answer")}`}${goals}`
+  return phone?`${SC.step===4&&SC.scene?scScene(c):SC.step===4&&s.improve?`<h3>Make it better</h3>${scExercise(l,[s.improve],d,{},"Check my improvement")}`:`<h3>Your exercise</h3>${scExercise(l,l.exercises||[],d,s,"Check my answer")}`}${goals}`
     :`${goals}${SC.step===2?"":`<button type="button" class="b g s" onclick="SC.ex=null;scStep(2)">Open the exercises</button>`}`;
 }
 function scAgain(id){ SC.bm=id; if(SC.step>1) SC.step=0; SC.view="board"; render(); window.scrollTo(0,0) }
