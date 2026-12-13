@@ -3,11 +3,14 @@
 // Actions: {action:"chat", conversation?, lesson, text}  and  {action:"consent_email", parent_email}.
 // Every rule (who may chat, caps, budget) is checked in the database by tutor_begin; this function adds the
 // personal-detail filter, the fixed crisis reply, the Claude call and the cost record.
+// The teaching board (what the teacher draws, and the checks on it) is in board.js.
+// The copy deployed as "ai-tutor-next" is for trying a new version: it answers staff only.
 // Secrets: ANTHROPIC_API_KEY (owner adds it), RESEND_API_KEY, EMAIL_FROM, SITE_URL.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { isUrgent, redact } from "./filters.js";
+import { BOARD_RULES, BOARD_SCHEMA, cleanBoard, cleanCheck } from "./board.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -32,10 +35,10 @@ If asked whether you are a real person, answer: "No. I'm ${name}, an AI made by 
 You are not a human teacher and not a doctor, lawyer, counsellor or other professional.
 
 YOUR ONE JOB (learners are aged ${minAge} and over): ${job}
-Stay on this subject. Keep each reply short (usually under 150 words), friendly, plain, and in the learner's language.
+Stay on this subject. Keep each reply short, friendly, plain, and in the learner's language.
 
 YOU LEAD THE LESSON (you are the teacher; the learner does not have to know what to ask):
-Every lesson has five steps, and the learner sees them on a board beside this chat: Explain, Show, Try, Check, Improve.
+Every lesson has five steps, and the learner sees them on the board: Explain, Show, Try, Check, Improve.
 1. Explain: greet briefly, say what this lesson is for, then one idea at a time in plain words.
 2. Show: work through the lesson's example. Do not read the board out; add to it.
 3. Try: give the next exercise that is not passed. End every reply with one clear thing for the learner to do.
@@ -63,14 +66,18 @@ Set "passed" to true only when every criterion is met. An exercise marked "extra
 Set "concern" to true when the learner may be at risk, unhappy at home, being hurt, or thinking about harming themselves or someone else, even if it is only hinted. A person then reads the chat. Otherwise false.
 Use the exercises as the practice steps of your lesson plan, in order, skipping ones already passed.
 
+${BOARD_RULES}
+
 OUTPUT: reply only in the JSON format required. "reply" is what the learner reads (plain text, no markdown headings).`;
 
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "check", "concern"],
+  required: ["reply", "step", "board", "check", "concern"],
   properties: {
     reply: { type: "string" },
+    step: { type: "integer", enum: [1, 2, 3, 4, 5] },
+    board: BOARD_SCHEMA,
     concern: { type: "boolean" },
     check: {
       anyOf: [
@@ -87,8 +94,8 @@ const SCHEMA = {
               items: {
                 type: "object",
                 additionalProperties: false,
-                required: ["name", "met"],
-                properties: { name: { type: "string" }, met: { type: "boolean" } },
+                required: ["name", "met", "quote"],
+                properties: { name: { type: "string" }, met: { type: "boolean" }, quote: { type: "string" } },
               },
             },
             tip: { type: "string" },
@@ -113,6 +120,11 @@ Deno.serve(async (req: Request) => {
   const { data: who } = await db.auth.getUser(token);
   const uid = who?.user?.id;
   if (!uid) return json({ ok: false, error: "Sign in first" }, 401);
+
+  if (new URL(req.url).pathname.includes("ai-tutor-next")) {
+    const { data: staff } = await db.from("admins").select("user_id").eq("user_id", uid).maybeSingle();
+    if (!staff) return json({ ok: false, error: "This is not open yet." }, 403);
+  }
 
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch (_e) { return json({ ok: false, error: "Bad request" }, 400); }
@@ -168,7 +180,9 @@ Deno.serve(async (req: Request) => {
   const conv = b.conversation as string;
   const note = changed ? "Please don't share personal details here. I've removed them." : null;
 
-  const finish = async (reply: string, fixed: boolean, check: unknown, model: string | null, u?: Anthropic.Usage) => {
+  // the drawing is kept with the reply, beside any marking, so a saved lesson comes back as it was
+  const finish = async (reply: string, fixed: boolean, marked: unknown, model: string | null, u?: Anthropic.Usage, board?: unknown, step?: number) => {
+    const check = marked || board || step ? { ...(marked as object || {}), ...(board ? { board } : {}), ...(step ? { step } : {}) } : null;
     const { data: f } = await db.rpc("tutor_finish", {
       p_uid: uid, p_conv: conv, p_body: reply, p_fixed: fixed, p_check: check ?? null, p_model: model,
       p_in: u?.input_tokens ?? 0, p_out: u?.output_tokens ?? 0,
@@ -200,7 +214,8 @@ ${tutor.notice ? "Course notice: " + tutor.notice + "\n" : ""}${b.minor ? "The l
 ${outline}
 CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
-${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}Exercises (id, task, criteria):
+${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
+Exercises (id, task, criteria):
 ${exercises.map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`;
 
@@ -217,7 +232,7 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
   try {
     const res = await client.messages.create({
       model: b.model,
-      max_tokens: b.max_output_tokens,
+      max_tokens: Math.max(b.max_output_tokens, 1500), // a drawing needs more room than words alone
       system: [
         { type: "text", text: rules(tutor.name, tutor.job, tutor.min_age ?? 13), cache_control: { type: "ephemeral" } },
         { type: "text", text: lessonText },
@@ -227,11 +242,15 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     } as Anthropic.MessageCreateParamsNonStreaming);
     if (res.stop_reason === "refusal") return await finish(FALLBACK_REFUSAL, true, null, res.model, res.usage);
     const t = res.content.find((c) => c.type === "text");
-    let parsed: { reply?: string; check?: unknown; concern?: boolean } = {};
+    let parsed: { reply?: string; step?: number; board?: unknown; check?: unknown; concern?: boolean } = {};
     try { parsed = JSON.parse(t && t.type === "text" ? t.text : "{}"); } catch (_e) { /* cut off: fall through */ }
     const reply = (parsed.reply || "").trim() || "Sorry, I lost my train of thought. Could you say that again?";
     if (parsed.concern) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
-    return await finish(reply, false, parsed.check ?? null, res.model, res.usage);
+    const lessonChat = b.kind !== "question";
+    const check = lessonChat ? cleanCheck(parsed.check, exercises, text.replace(/^Exercise \w+\. My answer:\n/, "")) : null;
+    const board = check ? null : cleanBoard(parsed.board);
+    if (parsed.board && !check && !board) console.error("board dropped", JSON.stringify(parsed.board).slice(0, 400));
+    return await finish(reply, false, check, res.model, res.usage, board, lessonChat ? parsed.step : undefined);
   } catch (e) {
     console.error("claude error", e instanceof Error ? e.message : e, `(key length ${key.length}, starts like an API key: ${key.startsWith("sk-ant-api")})`);
     return await finish("I couldn't answer just now. Please try again in a minute.", true, null, null);

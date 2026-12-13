@@ -480,7 +480,7 @@ function tutorSpeak(btn,id){
   document.querySelectorAll('[aria-label="Read this answer out loud"]').forEach(b=>b.textContent="🔊 Read out");
   if(was===id) return;
   const m=(T.msgs||[]).find(x=>String(x.id)===String(id)); if(!m) return;
-  const u=new SpeechSynthesisUtterance(String(m.body||"").replace(/s+/g," "));
+  const u=new SpeechSynthesisUtterance(String(m.body||"").replace(/\s+/g," "));
   u.lang=document.documentElement.lang||"en"; u.rate=0.95;
   // prefer a voice that runs on the device itself, so the text stays on the device
   const lg=u.lang.slice(0,2), vs=ss.getVoices(), local=vs.find(v=>v.localService&&v.lang.startsWith(lg))||vs.find(v=>v.localService);
@@ -500,7 +500,7 @@ function tutorListen(){
     localStorage.setItem("echoMicOk","1");
   }
   const r=new R(); r.lang=navigator.language||"en-GB"; r.interimResults=true; r.continuous=false;
-  const start=box.value?box.value.replace(/s*$/," "):"";
+  const start=box.value?box.value.replace(/\s*$/," "):"";
   r.onresult=e=>{ let t=""; for(const x of e.results) t+=x[0].transcript; box.value=(start+t).slice(0,box.maxLength>0?box.maxLength:2000) };
   r.onerror=e=>{ if(e.error==="not-allowed") toast("Allow the microphone for this site to use voice typing.") };
   r.onend=()=>{ T.rec=null; if(b){ b.textContent="🎤"; b.style.background="" } box.focus() };
