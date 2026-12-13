@@ -75,7 +75,7 @@ function tzOffsetAt(tz, wallMs){
 function tzList(){ try{ return Intl.supportedValuesOf("timeZone") }catch(e){ return [TZ,"UTC"] } }
 function toClass(x){
   return {id:x.id,t:x.teacher_id,mine:true,real:true,title:x.title,subject:x.subject,lang:x.language,type:x.type,price:+x.price,cap:x.capacity,
-    ages:[x.age_min,x.age_max],level:x.level,days:x.days,hour:+x.start_time.slice(0,2)+(+x.start_time.slice(3,5))/60,mins:x.duration_min,mode:x.mode||"online",place:x.place_city||""};
+    ages:[x.age_min,x.age_max],level:x.level,days:x.days,hour:+x.start_time.slice(0,2)+(+x.start_time.slice(3,5))/60,mins:x.duration_min,mode:x.mode||"online",place:x.place_city||"",trial:x.trial_minutes||0,trialPrice:+x.trial_price||0};
 }
 const DAY3 = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 // A class is online or in person. Demo classes carry no mode and count as online.

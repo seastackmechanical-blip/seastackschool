@@ -125,3 +125,17 @@ body.sc-on{background:#fff}
 @media(max-width:620px){.sc .pair{grid-template-columns:minmax(0,1fr)}.sc .tog{grid-template-columns:repeat(2,minmax(0,1fr))}.sc .tree ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}.sc .tree li{padding:0}.sc .tree :is(li,ul)::before,.sc .tree li::after{display:none}.sc .sheet :is(td,th){padding:8px 10px}}
 @media(max-width:760px){.sc .two,.sc .cols,.sc .duo{grid-template-columns:minmax(0,1fr)}.sc .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.sc .paths{grid-template-columns:minmax(0,1fr);gap:0}.sc .paths li{flex-direction:row;padding-bottom:24px}.sc .paths .line{flex-direction:column}.sc .paths .line::after{width:3px;height:auto}.sc .foot2 .g4{grid-template-columns:1fr 1fr}.sc .foot2 .d{grid-column:1/-1}.sc .top2>div{padding:12px 0 4px}.sc .top2 nav{order:3;width:100%;justify-content:space-between;gap:2px}.sc .top2 nav a{padding:0 10px}.sc .lead{grid-template-columns:minmax(0,1fr)}.sc .lead svg{width:96px}}
 @media(prefers-reduced-motion:reduce){.sc *{animation:none!important;transition:none!important}}
+
+/* teachers' marketplace (market.js) */
+.sc .band.tight{padding-block:clamp(32px,4.6vw,60px)} .sc .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap} .sc .tag.am{background:#ffe8c7;color:#5c3500} .sc .two.top{align-items:start}
+.sc .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:20px} .sc .tc{height:100%} .sc .tc h3{overflow-wrap:anywhere}
+.sc .finder{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:end} .sc .night .picks button:not([aria-pressed=true]){background:transparent;color:#fff;border-color:#8a7bd0}
+.sc .pic{border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--purple);color:#fff;font:500 1.7rem var(--display)} .sc .night .pic{background:var(--amber);color:var(--midnight);font-size:2.6rem}
+.sc .line2{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px 20px} .sc .line2>:first-child{min-width:0;flex:1 1 220px;overflow-wrap:anywhere} .sc .card>.line2+.line2{border-top:1px solid var(--rule);padding-top:14px}
+.sc .plain{list-style:none;margin:0;padding:0;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)} .sc label.f.sm{gap:4px;font-size:15px}
+.sc .rule{margin:0;padding:0;list-style:none;counter-reset:r;display:grid;gap:22px} .sc .rule li{counter-increment:r;display:flex;gap:18px} .sc .rule li::before{content:counter(r);flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--purple);color:#fff;font:500 1.5rem var(--display)} .sc .rule h3+p{margin-top:6px}
+.sc.mk .tabs2 button[aria-selected=true]{font-weight:700;color:var(--deep);box-shadow:inset 0 -4px var(--purple)}
+.sc .desk.wide{max-width:min(1400px,calc((100vh - 250px)*1.6 + 44px));min-width:0} .sc .board.white{min-height:0} .sc #mk-c{display:block;width:100%;height:auto;aspect-ratio:16/10;background:#fff}
+.sc .inks{display:flex;gap:4px} .sc .inks button{width:44px;height:44px;border-radius:50%;border:3px solid transparent;background:radial-gradient(circle,var(--c) 0 13px,transparent 14px);cursor:pointer;padding:0} .sc .inks [aria-pressed=true]{border-color:var(--purple)}
+@media(max-width:900px){.sc .desk.wide{max-width:none}.sc .finder{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.sc.mk .top2 nav{flex-wrap:wrap;gap:0}.sc.mk .top2 nav a{padding:0 10px}}

@@ -1,0 +1,11 @@
+name = "seastackschool-backup"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = false
+[triggers]
+crons = ["15 9 * * *"]
+[vars]
+SCHOOL_URL = "https://xzmamfglxmjjxjsetuaa.supabase.co/functions/v1/db-backup"
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "seastackschool-backups"

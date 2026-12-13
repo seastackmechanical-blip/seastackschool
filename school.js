@@ -53,7 +53,7 @@ async function scLoad(force){
   T.st = SC.st.state; T.reopened = true;
   if(SC_ROUTES.includes(routeName())) render();
 }
-const scGate = () => (SC.st.state||{}).gate||{};
+const scGate = () => ((SC.st||{}).state||{}).gate||{};
 const scAllowed = () => SC_LIVE || !!scGate().staff || !!window.SC_PREVIEW;
 function scCourse(slug){
   const t=(SC.st.state.tutors||[]).find(x=>x.slug===slug); if(!t) return null;
