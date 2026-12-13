@@ -30,7 +30,13 @@ async function tutorSend(e){
   T.msgs.push({id:"tmp", role:"user", body:text}); box.value=""; render(); tutorScroll();
   const r = await sb.functions.invoke("ai-tutor",{body:{action:"chat", conversation:T.conv, lesson:T.lesson, kind:T.kind, text}});
   T.sending=false;
-  const d=r.data||{};
+  let d=r.data||{};
+  if(r.error && !r.data){
+    const st=r.error.context && r.error.context.status;
+    try{ d=await r.error.context.json() }catch(_){ d={} }
+    if(st===401) d={ok:false, error:"Your sign-in has expired. Please sign out, sign in again, and try once more."};
+    else if(!d.error && !d.blocked) d={ok:false, error:"Echo could not be reached just now. Check your internet connection and try again."};
+  }
   T.msgs=T.msgs.filter(m=>m.id!=="tmp");
   if(!d.ok){ T.err=d.blocked||d.error||"No answer just now. Please try again."; if(!d.blocked) $("#echo-text") && ($("#echo-text").value=text); render(); return }
   T.conv=d.conversation;
