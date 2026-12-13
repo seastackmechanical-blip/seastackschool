@@ -1342,6 +1342,7 @@ function adminPage(){
   if(A.adminTab==="reviews") return adminReviews();
   if(A.adminTab==="inbox") return adminInbox();
   if(A.adminTab==="pay") return adminPayments();
+  if(A.adminTab==="tutor" && window.adminTutor) return adminTutor();
   const rows=A.rows||[], n=s=>rows.filter(r=>r.status===s).length;
   const list=A.filter==="all"?rows:rows.filter(r=>r.status===A.filter);
   const chip=(k,l)=>`<button class="chip" aria-pressed="${A.filter===k}" onclick="A.filter='${k}';render()">${l}</button>`;
@@ -1390,7 +1391,7 @@ function adminHead(){
     ${PAY.paused?`<div class="notice" style="margin:12px 0"><b>New bookings are paused.</b> Nobody can book until the admin boss starts them again${A.boss?` under Payments and settings`:""}. Lessons already booked go ahead.</div>`:""}
     ${attentionPanel()}
     ${convBox()}
-    <div class="tabs" role="tablist">${tab("teachers","Teachers ("+(A.rows||[]).length+")")}${tab("learners","Students and parents ("+(A.lrows||[]).length+")")}${tab("bookings","Bookings ("+(A.brows||[]).filter(b=>b.status==="booked" && Date.parse(b.starts_at)>Date.now()).length+" upcoming)")}${tab("classes","Classes ("+(A.crows||[]).length+")")}${tab("schools","Schools ("+(A.srows||[]).length+")")}${tab("affiliates","Affiliates ("+(A.arows||[]).length+")")}${tab("reviews","Reviews ("+(A.rrows||[]).length+")")}${tab("inbox","Reports and messages ("+(A.attn?A.attn.reports+A.attn.messages:0)+")")}${tab("requests",(A.boss?"Requests from admins":"My requests to the boss")+" ("+(A.reqs||[]).filter(q=>q.status==="pending").length+")")}${A.boss?tab("pay","Payments and settings"):""}${A.boss?tab("staff","Staff ("+(A.staffRows||[]).length+")"):""}${tab("log","Activity log")}${tab("visits","Visits")}</div>
+    <div class="tabs" role="tablist">${tab("teachers","Teachers ("+(A.rows||[]).length+")")}${tab("learners","Students and parents ("+(A.lrows||[]).length+")")}${tab("bookings","Bookings ("+(A.brows||[]).filter(b=>b.status==="booked" && Date.parse(b.starts_at)>Date.now()).length+" upcoming)")}${tab("classes","Classes ("+(A.crows||[]).length+")")}${tab("schools","Schools ("+(A.srows||[]).length+")")}${tab("affiliates","Affiliates ("+(A.arows||[]).length+")")}${tab("reviews","Reviews ("+(A.rrows||[]).length+")")}${tab("inbox","Reports and messages ("+(A.attn?A.attn.reports+A.attn.messages:0)+")")}${tab("requests",(A.boss?"Requests from admins":"My requests to the boss")+" ("+(A.reqs||[]).filter(q=>q.status==="pending").length+")")}${A.boss?tab("pay","Payments and settings"):""}${A.boss?tab("staff","Staff ("+(A.staffRows||[]).length+")"):""}${tab("tutor","AI tutor")}${tab("log","Activity log")}${tab("visits","Visits")}</div>
     ${PAY.paused?"":`<details style="margin:0 0 14px"><summary class="small">Emergency: pause all new bookings</summary><p class="small muted" style="margin:8px 0">Use this for a payment fault or a safety incident. Nobody can book until the admin boss starts bookings again. Lessons already booked go ahead. The admin boss is told at once.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="pause-why" aria-label="Why booking should be paused" placeholder="Why? (required)" maxlength="300" style="flex:1;min-width:200px"><button class="btn sm ghost" onclick="pauseNow()">Pause new bookings</button></div></details>`}`;
 }
 function adminLearners(){
@@ -2402,10 +2403,10 @@ render = function(){
   let r=routeName();
   // #/class/<id> is where a class's own page sends people: show the class list and open that class's booking.
   if(r==="class"){ A.pendingClass = location.hash.split("/")[2] || null; history.replaceState(null,"",location.pathname+location.search+"#/classes"); r="classes" }
-  if(["admin","account","partner","myschool","school","schools","terms","privacy","messages","alerts","app"].includes(r)){
+  if(["admin","account","partner","myschool","school","schools","terms","privacy","messages","alerts","app","tutor","tutor-consent"].includes(r)){
     const h=location.hash.replace(/^#\/?/,"");
     if(render._route!==h){ Object.keys(DRAFTS).forEach(k=>DRAFTS[k]=null); render._route=h } else keepDrafts();
-    $("#app").innerHTML = r==="app" ? appPage() : r==="alerts" ? alertsPage() : r==="messages" ? messagesPage(location.hash.split("/")[2]) : r==="terms" ? termsPage() : r==="privacy" ? privacyPage() : r==="admin" ? adminPage() : r==="partner" ? partnerPage() : r==="myschool" ? schoolDash() : r==="school" ? schoolPage(location.hash.split("/")[2]) : r==="schools" ? schoolsList() : accountPage();
+    $("#app").innerHTML = r==="tutor" ? (window.tutorPage?tutorPage():"") : r==="tutor-consent" ? (window.consentPage?consentPage(location.hash.split("/")[2]):"") : r==="app" ? appPage() : r==="alerts" ? alertsPage() : r==="messages" ? messagesPage(location.hash.split("/")[2]) : r==="terms" ? termsPage() : r==="privacy" ? privacyPage() : r==="admin" ? adminPage() : r==="partner" ? partnerPage() : r==="myschool" ? schoolDash() : r==="school" ? schoolPage(location.hash.split("/")[2]) : r==="schools" ? schoolsList() : accountPage();
     document.querySelectorAll("nav.main a").forEach(a=>a.classList.toggle("on",a.dataset.r===r));
     putDrafts();
   } else baseRender();

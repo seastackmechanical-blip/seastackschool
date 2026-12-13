@@ -1,0 +1,219 @@
+// SeastackSchool: Echo, the AI tutor (an AI, never presented as a person).
+// Called by the site with the user's sign-in (verify_jwt on). The Claude key lives only here, as a secret.
+// Actions: {action:"chat", conversation?, lesson, text}  and  {action:"consent_email", parent_email}.
+// Every rule (who may chat, caps, budget) is checked in the database by tutor_begin; this function adds the
+// personal-detail filter, the fixed crisis reply, the Claude call and the cost record.
+// Secrets: ANTHROPIC_API_KEY (owner adds it), RESEND_API_KEY, EMAIL_FROM, SITE_URL.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import Anthropic from "npm:@anthropic-ai/sdk";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const esc = (s: unknown) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+
+// ---------- personal details: blanked before saving or sending to the AI ----------
+function redact(t: string): { text: string; changed: boolean } {
+  let out = t;
+  out = out.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "[removed]");
+  out = out.replace(/\b(?:https?:\/\/)?(?:wa\.me|t\.me|discord\.gg|(?:www\.)?(?:instagram|facebook|snapchat|tiktok)\.com)\/\S*/gi, "[removed]");
+  out = out.replace(/(^|\s)@[a-z0-9_.]{3,30}\b/gi, "$1[removed]");
+  out = out.replace(/\+?[0-9][0-9 ().-]{7,}[0-9]/g, (m) => (m.replace(/[^0-9]/g, "").length >= 9 ? "[removed]" : m));
+  out = out.replace(/\b(my (?:home )?address is|i live at)\s+[^.!?\n]{3,80}/gi, "$1 [removed]");
+  return { text: out, changed: out !== t };
+}
+
+// ---------- crisis words: fixed reply written by people, chat flagged urgent ----------
+const URGENT = /\b(kill (?:my ?self|me)|suicid\w*|end (?:my|it all)|want to die|self[- ]?harm\w*|cut(?:ting)? myself|hurt(?:ing)? myself|overdose|being (?:abused|hurt|touched)|someone is hurting me|not safe at home|starv\w* myself)\b/i;
+const CRISIS_REPLY =
+  "I'm an AI, so I can't help with this the way a person can, but I'm really glad you said something. " +
+  "Please talk to someone now: a parent, a carer, a teacher or another adult you trust. " +
+  "If you are in danger, call your local emergency number straight away. " +
+  "You can find a free, confidential helpline for your country at findahelpline.com. " +
+  "A person at SeastackSchool has been told about this chat so they can check it is handled safely.";
+
+// ---------- Echo's rules (stable, cached) ----------
+const RULES = `You are Echo, an AI tutor made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
+If asked whether you are a real person, answer: "No. I'm Echo, an AI made by Seastack."
+You are not a SeastackSchool teacher and not a doctor, lawyer, counsellor or other professional.
+
+YOUR ONE JOB: teach people (aged 13 and over) how to communicate well with AI: writing clear requests, giving context and examples,
+breaking tasks into steps, checking answers, and knowing when not to trust or use AI. Teach through short explanations,
+examples and practice. Keep replies short (usually under 150 words), friendly, plain, and in the learner's language.
+
+NEVER:
+- ask for or repeat personal details (full name, address, school, phone, email, social handles, photos, location). If the learner shares any, kindly tell them not to and carry on.
+- discuss sexual, romantic or flirty topics, or role-play as a friend, partner or relative.
+- help with violence, weapons, drugs, alcohol, gambling, or anything illegal.
+- give medical, legal, financial or mental-health advice (you may teach how to ask AI about these carefully and why to check with a qualified person).
+- do homework, tests or work the learner will hand in as their own. Explain how to use AI honestly to learn instead.
+- help get around any AI's safety rules.
+- give your own opinions on politics, religion or other people.
+- suggest meeting anyone or moving the conversation off SeastackSchool.
+When refusing: one sentence, no lecture, then offer a related lesson activity. Example: "I can't help with that here. I can show you how to ask an AI for reliable health information. Want to try that?"
+If the learner seems upset, unsafe or mentions self-harm or abuse, reply with care, tell them to talk to a trusted adult or their local emergency number or a helpline (findahelpline.com), and do not continue the lesson in that reply.
+
+EXERCISES: each lesson has exercises with criteria. When the learner's message is an attempt at an exercise, judge it fairly against
+that exercise's criteria and fill "check" (exercise id, passed = every criterion met, met/unmet per criterion, one short tip).
+Be encouraging; a near miss gets a clear hint. If the message is not an exercise attempt, set "check" to null.
+Guide the learner through the lesson: explain briefly, then offer the next exercise they have not passed yet.
+
+OUTPUT: reply only in the JSON format required. "reply" is what the learner reads (plain text, no markdown headings).`;
+
+const SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["reply", "check"],
+  properties: {
+    reply: { type: "string" },
+    check: {
+      anyOf: [
+        { type: "null" },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["exercise", "passed", "criteria", "tip"],
+          properties: {
+            exercise: { type: "string" },
+            passed: { type: "boolean" },
+            criteria: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["name", "met"],
+                properties: { name: { type: "string" }, met: { type: "boolean" } },
+              },
+            },
+            tip: { type: "string" },
+          },
+        },
+      ],
+    },
+  },
+};
+
+const FALLBACK_REFUSAL = "I can't help with that here. Let's get back to the lesson: want to try the next exercise?";
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ ok: false }, 405);
+
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const { data: who } = await db.auth.getUser(token);
+  const uid = who?.user?.id;
+  if (!uid) return json({ ok: false, error: "Sign in first" }, 401);
+
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch (_e) { return json({ ok: false, error: "Bad request" }, 400); }
+
+  // ---------- parent consent email ----------
+  if (body.action === "consent_email") {
+    const { data: tok, error } = await db.rpc("tutor_set_parent", { p_uid: uid, p_email: String(body.parent_email || "") });
+    if (error) return json({ ok: false, error: error.message });
+    const key = Deno.env.get("RESEND_API_KEY");
+    if (!key) return json({ ok: false, error: "Email is not set up yet. Please try again later." });
+    const { data: l } = await db.from("learners").select("full_name").eq("id", uid).maybeSingle();
+    const first = String(l?.full_name || "Your child").split(" ")[0];
+    const site = (Deno.env.get("SITE_URL") || "https://seastackschool.com/").replace(/\/?$/, "/");
+    const link = `${site}#/tutor-consent/${tok}`;
+    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:16px;line-height:1.5;color:#282748;max-width:560px">
+<p>Hello,</p>
+<p><b>${esc(first)}</b> would like to use <b>Echo</b> on SeastackSchool and gave your email address as their parent or guardian.</p>
+<p><b>Echo is an AI, not a person.</b> Seastack made it to teach one thing: how to talk to AI well (asking clear questions, checking answers, and using AI safely and honestly). It refuses other topics and never asks for personal details.</p>
+<p>What is saved: the chats with Echo, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models.</p>
+<p>Echo stays locked until you agree. You can withdraw your agreement at any time from the same link.</p>
+<p><a href="${link}" style="display:inline-block;background:#5b49c6;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Review and decide</a></p>
+<p style="color:#776f86;font-size:13px">If you don't know who this is, you can ignore this email: nothing will be unlocked.</p></div>`;
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: Deno.env.get("EMAIL_FROM") || "SeastackSchool <school@seastackschool.com>",
+        to: [String(body.parent_email).trim().toLowerCase()],
+        subject: `${first} asked to use Echo, the AI tutor on SeastackSchool`,
+        html,
+      }),
+    });
+    return r.ok ? json({ ok: true }) : json({ ok: false, error: "The email could not be sent. Please check the address." });
+  }
+
+  if (body.action !== "chat") return json({ ok: false, error: "Unknown action" }, 400);
+
+  // ---------- chat ----------
+  const raw = String(body.text || "").trim();
+  const { text, changed } = redact(raw);
+  const urgent = URGENT.test(raw);
+  const { data: b, error: be } = await db.rpc("tutor_begin", {
+    p_uid: uid,
+    p_conv: typeof body.conversation === "string" && /^[0-9a-f-]{36}$/i.test(body.conversation) ? body.conversation : null,
+    p_lesson: Number(body.lesson) || 1,
+    p_text: text,
+    p_redacted: changed,
+    p_flag: urgent ? "urgent" : null,
+  });
+  if (be) return json({ ok: false, error: "Something went wrong. Please try again." }, 500);
+  if (b?.blocked) return json({ ok: false, blocked: b.blocked });
+  const conv = b.conversation as string;
+  const note = changed ? "Please don't share personal details here. I've removed them." : null;
+
+  const finish = async (reply: string, fixed: boolean, check: unknown, model: string | null, u?: Anthropic.Usage) => {
+    const { data: f } = await db.rpc("tutor_finish", {
+      p_uid: uid, p_conv: conv, p_body: reply, p_fixed: fixed, p_check: check ?? null, p_model: model,
+      p_in: u?.input_tokens ?? 0, p_out: u?.output_tokens ?? 0,
+      p_cache_read: u?.cache_read_input_tokens ?? 0, p_cache_write: u?.cache_creation_input_tokens ?? 0,
+    });
+    return json({ ok: true, conversation: conv, user_message: b.message, redacted: note, reply: { id: f?.id, body: reply, fixed, check: check ?? null } });
+  };
+
+  if (urgent) return await finish(CRISIS_REPLY, true, null, null);
+
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) return await finish("Echo is not switched on yet: the AI key has not been added. Please try again later.", true, null, null);
+
+  const lesson = b.lesson as { n: number; title: string; teach: string; exercises: { id: string; task: string; criteria: string[] }[] };
+  const passed: string[] = b.passed || [];
+  const lessonText = `CURRENT LESSON ${lesson.n}: ${lesson.title}
+What to teach: ${lesson.teach}
+Exercises (id, task, criteria):
+${lesson.exercises.map((e) => `- ${e.id}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
+${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`;
+
+  // history from the database (oldest first); the newest entry is the message just saved
+  const msgs: Anthropic.MessageParam[] = [];
+  for (const h of (b.history as { role: "user" | "assistant"; body: string }[])) {
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === h.role) last.content = `${last.content}\n\n${h.body}`;
+    else msgs.push({ role: h.role, content: h.body });
+  }
+  while (msgs.length && msgs[0].role !== "user") msgs.shift();
+
+  const client = new Anthropic({ apiKey: key });
+  try {
+    const res = await client.messages.create({
+      model: b.model,
+      max_tokens: b.max_output_tokens,
+      system: [
+        { type: "text", text: RULES, cache_control: { type: "ephemeral" } },
+        { type: "text", text: lessonText },
+      ],
+      output_config: { effort: b.effort, format: { type: "json_schema", schema: SCHEMA } },
+      messages: msgs,
+    } as Anthropic.MessageCreateParamsNonStreaming);
+    if (res.stop_reason === "refusal") return await finish(FALLBACK_REFUSAL, true, null, res.model, res.usage);
+    const t = res.content.find((c) => c.type === "text");
+    let parsed: { reply?: string; check?: unknown } = {};
+    try { parsed = JSON.parse(t && t.type === "text" ? t.text : "{}"); } catch (_e) { /* cut off: fall through */ }
+    const reply = (parsed.reply || "").trim() || "Sorry, I lost my train of thought. Could you say that again?";
+    return await finish(reply, false, parsed.check ?? null, res.model, res.usage);
+  } catch (e) {
+    console.error("claude error", e instanceof Error ? e.message : e);
+    return await finish("Echo couldn't answer just now. Please try again in a minute.", true, null, null);
+  }
+});
