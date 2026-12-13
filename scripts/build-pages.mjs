@@ -29,8 +29,12 @@ async function get(table, query) {
   if (!r.ok) throw new Error(`${table}: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json();
 }
+// Places that stopped changing their clocks in 2026. Older browsers do not know this yet. The database has the same list (clock_rules).
+const ZONE_FIX = [[["America/Vancouver","Canada/Pacific"],"2026-11-01T09:00Z","Etc/GMT+7"],[["America/Edmonton","Canada/Mountain","America/Yellowknife","America/Inuvik"],"2026-11-01T08:00Z","Etc/GMT+6"],[["America/Winnipeg","Canada/Central","America/Rainy_River"],"2026-11-01T07:00Z","Etc/GMT+5"],
+  [["Africa/Casablanca","Africa/El_Aaiun"],"2026-09-20T01:00Z","Etc/GMT"],[["America/Havana"],"2026-11-01T05:00Z","Etc/GMT+4","2027-11-07T05:00Z"]];
+function zoneFix(z, ms){ const r = ZONE_FIX.find(([l,a,,b])=>l.includes(z) && ms>=Date.parse(a) && (!b || ms<Date.parse(b))); return r ? r[2] : z }
 function tzOffsetAt(tz, wallMs) {
-  const at = (m) => { try { const d = new Date(m); return Math.round((new Date(d.toLocaleString("en-US", { timeZone: tz })) - new Date(d.toLocaleString("en-US", { timeZone: "UTC" }))) / 9e5) / 4; } catch (e) { return 0; } };
+  const at = (m) => { try { const d = new Date(m); return Math.round((new Date(d.toLocaleString("en-US", { timeZone: zoneFix(tz, +d) })) - new Date(d.toLocaleString("en-US", { timeZone: "UTC" }))) / 9e5) / 4; } catch (e) { return 0; } };
   return at(wallMs - at(wallMs) * 36e5);
 }
 // The next lesson start times, worked out the same way the app and the booking rules do.
@@ -59,6 +63,7 @@ const extraCss = `<style>
 .linkcard{display:block;text-decoration:none;color:inherit}.linkcard:hover{border-color:var(--pen)}
 .times{margin:8px 0 0;padding-left:20px}
 </style>`;
+const CLOCKS = `const ZONE_FIX = ${JSON.stringify(ZONE_FIX)}; ${zoneFix}`;
 const track = (p) => `<script>
 (function(){try{
   var sid=sessionStorage.getItem("ss:sid"),landing=false;
@@ -78,12 +83,13 @@ const track = (p) => `<script>
         body:JSON.stringify({p_code:rc,p_path:${JSON.stringify(p.slice(0, 60))}})}).catch(function(){})}
   }
 }catch(e){}
+${CLOCKS}
 try{
   var tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
   // the time zone the visitor picked in the app, if any
   try{var z=localStorage.getItem("ss:tz");if(z){new Intl.DateTimeFormat("en",{timeZone:z});tz=z}}catch(e){}
-  document.querySelectorAll("time[data-local]").forEach(function(t){var d=new Date(t.dateTime);
-    t.textContent=d.toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long",timeZone:tz})+", "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",timeZone:tz})});
+  document.querySelectorAll("time[data-local]").forEach(function(t){var d=new Date(t.dateTime),q=zoneFix(tz,+d);
+    t.textContent=d.toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"long",timeZone:q})+", "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",timeZone:q})});
   document.querySelectorAll("[data-tzname]").forEach(function(e){e.textContent="your time zone ("+tz.replace(/_/g," ")+")"});
 }catch(e){}
 })();

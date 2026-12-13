@@ -352,12 +352,16 @@ main#app .page{padding-bottom:40px}
 const $ = (s, el=document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const BROWSER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+// Places that stopped changing their clocks in 2026. Older browsers do not know this yet. The database has the same list (clock_rules).
+const ZONE_FIX = [[["America/Vancouver","Canada/Pacific"],"2026-11-01T09:00Z","Etc/GMT+7"],[["America/Edmonton","Canada/Mountain","America/Yellowknife","America/Inuvik"],"2026-11-01T08:00Z","Etc/GMT+6"],[["America/Winnipeg","Canada/Central","America/Rainy_River"],"2026-11-01T07:00Z","Etc/GMT+5"],
+  [["Africa/Casablanca","Africa/El_Aaiun"],"2026-09-20T01:00Z","Etc/GMT"],[["America/Havana"],"2026-11-01T05:00Z","Etc/GMT+4","2027-11-07T05:00Z"]];
+function zoneFix(z, ms){ const r = ZONE_FIX.find(([l,a,,b])=>l.includes(z) && ms>=Date.parse(a) && (!b || ms<Date.parse(b))); return r ? r[2] : z }
 // Teachers are anywhere, so every lesson time is converted. It defaults to the visitor's own time zone,
 // and the visitor can pick another one (footer, Find classes, or the booking window); the choice is remembered.
 let TZ = BROWSER_TZ;
 try{ const z = localStorage.getItem("ss:tz"); if(z){ new Intl.DateTimeFormat("en",{timeZone:z}); TZ = z } }catch(e){}
 function zoned(d){
-  const p = new Intl.DateTimeFormat("en-US",{timeZone:TZ,hour:"numeric",hourCycle:"h23",weekday:"short"}).formatToParts(d);
+  const p = new Intl.DateTimeFormat("en-US",{timeZone:zoneFix(TZ,+d),hour:"numeric",hourCycle:"h23",weekday:"short"}).formatToParts(d);
   return {h:+p.find(x=>x.type==="hour").value, d:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(p.find(x=>x.type==="weekday").value)};
 }
 function tzOptions(){
@@ -374,8 +378,8 @@ function setTZ(z){
   if($("#dlg").open && typeof RB!=="undefined" && RB.cid && !RB.done) showRealBooking();
   toast("Times now shown in " + z.replace(/_/g," "));
 }
-const fmtDay = d => d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",timeZone:TZ});
-const fmtTime = d => d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",timeZone:TZ});
+const fmtDay = d => d.toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",timeZone:zoneFix(TZ,+d)});
+const fmtTime = d => d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",timeZone:zoneFix(TZ,+d)});
 const money = n => "$" + n.toFixed(0);
 function store(k, v){ try{ if(v===undefined){ const r=localStorage.getItem("ec:"+k); return r?JSON.parse(r):null } localStorage.setItem("ec:"+k, JSON.stringify(v)) }catch(e){ return null } }
 function toast(msg){ msg=String(msg||""); if(/row-level security|violates|permission denied|JWT|PGRST|duplicate key|null value/i.test(msg)) msg="That didn't work. Reload the page and try again; if it keeps happening, write to us from the Help page.";
@@ -870,13 +874,13 @@ $("#tzpick").innerHTML=tzOptions();
 $("#dlg").addEventListener("close",()=>{ if(BK.step==="done") render() });
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="accounts.js?v=54"></script>
+<script src="accounts.js?v=55"></script>
 <script src="tutor.js?v=16"></script>
-<link rel="stylesheet" href="school.css?v=3">
+<link rel="stylesheet" href="school.css?v=4">
 <script src="classroom.js?v=5"></script>
-<script src="exam.js?v=3"></script>
+<script src="exam.js?v=4"></script>
 <script src="school.js?v=8"></script>
-<script src="market.js?v=2"></script>
+<script src="market.js?v=3"></script>
 
 </body>
 </html>

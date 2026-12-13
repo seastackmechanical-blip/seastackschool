@@ -14,9 +14,13 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
+// Places that stopped changing their clocks in 2026. Older browsers do not know this yet. The database has the same list (clock_rules).
+const ZONE_FIX: [string[], string, string, string?][] = [[["America/Vancouver","Canada/Pacific"],"2026-11-01T09:00Z","Etc/GMT+7"],[["America/Edmonton","Canada/Mountain","America/Yellowknife","America/Inuvik"],"2026-11-01T08:00Z","Etc/GMT+6"],[["America/Winnipeg","Canada/Central","America/Rainy_River"],"2026-11-01T07:00Z","Etc/GMT+5"],
+  [["Africa/Casablanca","Africa/El_Aaiun"],"2026-09-20T01:00Z","Etc/GMT"],[["America/Havana"],"2026-11-01T05:00Z","Etc/GMT+4","2027-11-07T05:00Z"]];
+function zoneFix(z: string, ms: number){ const r = ZONE_FIX.find(([l,a,,b])=>l.includes(z) && ms>=Date.parse(a) && (!b || ms<Date.parse(b))); return r ? r[2] : z }
 function when(iso: string, tz: string) {
   const fmt = (zone: string) =>
-    new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone, timeZoneName: "short" }).format(new Date(iso));
+    new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hour12: true, timeZone: zoneFix(zone, Date.parse(iso)), timeZoneName: "short" }).format(new Date(iso));
   try { return fmt(tz); } catch (_e) { return fmt("UTC"); }
 }
 
