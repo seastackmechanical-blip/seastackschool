@@ -23,12 +23,13 @@ export const BOARD_SCHEMA = {
 export const BOARD_RULES = `THE TEACHING BOARD: beside your words is a board that you control. Your words are spoken next to it, so keep "reply" under 70 words, do not read the board out, and never describe a drawing you did not make.
 Draw ("board") when a picture, sum, table or example makes the idea easier: when you explain, when the learner is lost, asks for something simpler or asks for another example. Use null when talking is enough, and always null when you mark an exercise.
 Each new example must be a different one from the lesson's and from your earlier ones. Never put the answer to an exercise of this lesson on the board. Plain short text only, at most 8 rows, under 90 characters in a cell (a request in "compare" may have up to 200).
-"reply" and "board" must show the same example, with the same people and numbers. Work out every number and every "too high" or "too low" in your words as carefully as a sum on the board.
+Decide the drawing first, then write "reply" about that drawing. Both show the same example, with the same people, things and numbers: never draw a garden and talk about a party. Everything you point to ("this plan", "that text", "the formula", "which line") must be on the board you draw now, or written out in your words. When you name a formula, show the whole formula. When you ask "which one is wrong", the wrong one and the rule it breaks are both on the board.
+When you ask the learner to find something, do not give it away: leave it out of "mark", the title and the other cells. Light up cells only when you explain them, and say in your words what the light means. Work out every number and every "too high" or "too low" in your words as carefully as a sum on the board.
 kind and rows:
 - map: first row [the main idea], then 2 to 4 rows [label, short note]
 - parts: one sentence cut into pieces in order, each row [piece, name of the part], with "" as the name for a joining word
 - compare: exactly 2 rows [label, text]; put the better one second
-- steps: rows [one step], in order
+- steps: rows [one step], in order, without writing numbers (the board numbers them)
 - sum: rows [one line of working], such as "40 + 55 = 95". Work every line out carefully. Never write a wrong sum as if it were right.
 - bars: rows [label, number], 2 to 8 rows
 - table: first row is the headings. "mark" lists cells to light up as "row,column", counting from 1 without the heading row
@@ -79,6 +80,7 @@ export function cleanBoard(b) {
   let rows = b.rows.filter(Array.isArray).map((r) => r.slice(0, 5).map((c) => code ? String(c ?? "").replace(/\t/g, "  ").trimEnd().slice(0, 160) : cut(c, 260))).filter((r) => r.length && r.some((c) => c)).slice(0, b.kind === "table" ? 11 : code ? 14 : 8);
   if (b.kind === "bars") rows = rows.map(([l, v]) => [l, String(v ?? "").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/[£$€₦¥%\s]/g, "")]).filter(([l, v]) => l && v !== "" && Number.isFinite(+v) && +v >= 0);
   if (b.kind === "compare") rows = rows.filter((r) => r[1]).slice(0, 2);
+  if (b.kind === "steps") rows = rows.map((r) => [r[0].replace(/^\s*(?:step\s*)?\d{1,2}\s*[.):]\s+/i, ""), ...r.slice(1)]).filter((r) => r[0]);
   if (b.kind === "map") rows = rows.slice(0, 5);
   if (b.kind === "table") { const w = (rows[0] || []).length; rows = rows.map((r) => Array.from({ length: w }, (_, i) => r[i] || "")); }
   const least = { map: 3, parts: 2, compare: 2, steps: 2, bars: 2, table: 2 }[b.kind] || 1;

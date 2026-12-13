@@ -85,11 +85,11 @@ OUTPUT: reply only in the JSON format required. "reply" is what the learner read
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["reply", "step", "board", "check", "concern", "learner"],
-  properties: {
-    reply: { type: "string" },
+  required: ["step", "board", "reply", "check", "concern", "learner"],
+  properties: { // in this order on purpose: the teacher draws first, then talks about the drawing
     step: { type: "integer", enum: [1, 2, 3, 4, 5] },
     board: BOARD_SCHEMA,
+    reply: { type: "string" },
     concern: { type: "boolean" },
     learner: { type: "string", enum: ["lost", "unclear", "ready"] },
     check: {
@@ -123,7 +123,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-13f";
+const ENGINE = "2026-12-13g";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };

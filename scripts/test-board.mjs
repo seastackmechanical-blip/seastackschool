@@ -9,6 +9,7 @@ is("wrong sum dropped", cleanBoard({ kind: "sum", title: "t", rows: [["1 + 1 = 3
 is("wrong sum in a list", cleanBoard({ kind: "list", title: "t", rows: [["1 + 1 = 3"]], mark: [] }), null);
 is("bars", cleanBoard({ kind: "bars", title: "t", rows: [["Mon", "1,200"], ["Tue", "£30"], ["x", "abc"]], mark: [] }).rows, [["Mon", "1200"], ["Tue", "30"]]);
 is("table evened", cleanBoard({ kind: "table", title: "t", rows: [["a", "b"], ["1"], ["1", "2", "3"]], mark: ["1,1"] }).rows, [["a", "b"], ["1", ""], ["1", "2"]]);
+is("steps not numbered twice", cleanBoard({ kind: "steps", title: "t", rows: [["1. Ask for a plan"], ["2) Ask for part 1"], ["Step 3: Improve"], ["10 minutes of rest"]], mark: [] }).rows, [["Ask for a plan"], ["Ask for part 1"], ["Improve"], ["10 minutes of rest"]]);
 is("too few", cleanBoard({ kind: "compare", title: "t", rows: [["a", "b"]], mark: [] }), null);
 const ex = [{ id: "2a", criteria: ["Goal", "Reader"] }];
 is("quote kept", cleanCheck({ exercise: "2a", passed: true, criteria: [{ name: "goal", met: true, quote: "FIVE tips" }, { name: "r", met: true, quote: "invented" }], tip: "" }, ex, "Write five tips"), { exercise: "2a", passed: true, criteria: [{ name: "Goal", met: true, quote: "five tips" }, { name: "Reader", met: true, quote: "" }], tip: "" });
