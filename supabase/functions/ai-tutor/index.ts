@@ -182,7 +182,10 @@ Deno.serve(async (req: Request) => {
 
   if (urgent) return await finish(CRISIS_REPLY, true, null, null);
 
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  // tolerate stray spaces, line breaks or quotes from pasting the key into the dashboard
+  const key = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "").trim();
+  // safe fingerprint for the logs: kind and length only, never the key itself
+  if (key && !key.startsWith("sk-ant-api")) console.error(`anthropic key looks wrong: starts "${key.slice(0, 7)}", length ${key.length}`);
   if (!key) return await finish("The AI teachers are not switched on yet. Please try again later.", true, null, null);
 
   const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string };
@@ -230,7 +233,7 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     const reply = (parsed.reply || "").trim() || "Sorry, I lost my train of thought. Could you say that again?";
     return await finish(reply, false, parsed.check ?? null, res.model, res.usage);
   } catch (e) {
-    console.error("claude error", e instanceof Error ? e.message : e);
+    console.error("claude error", e instanceof Error ? e.message : e, `(key length ${key.length}, starts like an API key: ${key.startsWith("sk-ant-api")})`);
     return await finish("I couldn't answer just now. Please try again in a minute.", true, null, null);
   }
 });
