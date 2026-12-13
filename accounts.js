@@ -2403,10 +2403,10 @@ render = function(){
   let r=routeName();
   // #/class/<id> is where a class's own page sends people: show the class list and open that class's booking.
   if(r==="class"){ A.pendingClass = location.hash.split("/")[2] || null; history.replaceState(null,"",location.pathname+location.search+"#/classes"); r="classes" }
-  if(["admin","account","partner","myschool","school","schools","terms","privacy","messages","alerts","app","tutor","tutor-consent"].includes(r)){
+  if(["admin","account","partner","myschool","school","schools","terms","privacy","messages","alerts","app","tutor","tutor-consent","certificate"].includes(r)){
     const h=location.hash.replace(/^#\/?/,"");
     if(render._route!==h){ Object.keys(DRAFTS).forEach(k=>DRAFTS[k]=null); render._route=h } else keepDrafts();
-    $("#app").innerHTML = r==="tutor" ? (window.tutorPage?tutorPage():"") : r==="tutor-consent" ? (window.consentPage?consentPage(location.hash.split("/")[2]):"") : r==="app" ? appPage() : r==="alerts" ? alertsPage() : r==="messages" ? messagesPage(location.hash.split("/")[2]) : r==="terms" ? termsPage() : r==="privacy" ? privacyPage() : r==="admin" ? adminPage() : r==="partner" ? partnerPage() : r==="myschool" ? schoolDash() : r==="school" ? schoolPage(location.hash.split("/")[2]) : r==="schools" ? schoolsList() : accountPage();
+    $("#app").innerHTML = r==="tutor" ? (window.tutorPage?tutorPage():"") : r==="tutor-consent" ? (window.consentPage?consentPage(location.hash.split("/")[2]):"") : r==="certificate" ? (window.certPage?certPage(location.hash.split("/")[2]):"") : r==="app" ? appPage() : r==="alerts" ? alertsPage() : r==="messages" ? messagesPage(location.hash.split("/")[2]) : r==="terms" ? termsPage() : r==="privacy" ? privacyPage() : r==="admin" ? adminPage() : r==="partner" ? partnerPage() : r==="myschool" ? schoolDash() : r==="school" ? schoolPage(location.hash.split("/")[2]) : r==="schools" ? schoolsList() : accountPage();
     document.querySelectorAll("nav.main a").forEach(a=>a.classList.toggle("on",a.dataset.r===r));
     putDrafts();
   } else baseRender();

@@ -156,6 +156,7 @@ Deno.serve(async (req: Request) => {
     p_text: text,
     p_redacted: changed,
     p_flag: urgent ? "urgent" : null,
+    p_kind: body.kind === "question" ? "question" : "lesson",
   });
   if (be) return json({ ok: false, error: "Something went wrong. Please try again." }, 500);
   if (b?.blocked) return json({ ok: false, blocked: b.blocked });
@@ -176,10 +177,18 @@ Deno.serve(async (req: Request) => {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) return await finish("The AI tutors are not switched on yet. Please try again later.", true, null, null);
 
-  const tutor = b.tutor as { slug: string; name: string; job: string };
+  const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string };
+  const course = (b.course || []) as { pos: number; title: string }[];
+  const outline = course.map((c) => `${c.pos}. ${c.title}`).join("\n");
   const lesson = b.lesson as { n: number; pos?: number; title: string; teach: string; exercises: { id: string; task: string; criteria: string[] }[] };
   const passed: string[] = b.passed || [];
-  const lessonText = `CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
+  const lessonText = b.kind === "question" ? `OPEN QUESTION CHAT (any-time course). The learner may ask anything about this course or about using AI.
+Answer briefly and clearly. If a lesson covers the topic, name it. Stay inside your one job and all the rules above. Set "check" to null.
+Course outline:
+${outline}
+${tutor.notice ? "Course notice: " + tutor.notice + "\n" : ""}${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}` : `COURSE OUTLINE:
+${outline}
+CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 Exercises (id, task, criteria):
 ${lesson.exercises.map((e) => `- ${e.id}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}

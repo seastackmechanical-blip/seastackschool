@@ -1,7 +1,7 @@
 /* ---------- AI tutors: Echo first, more added from the admin page (closed launch: staff and listed testers only) ----------
    Loaded after accounts.js. Routes: #/tutor[/<slug>], #/tutor-consent/<token>. Admin tab "AI tutors" (adminTutor).
    Every rule is enforced in the database and the ai-tutor edge function; this file only draws. */
-var T = { tutor:null, st:null, loading:false, conv:null, lesson:1, msgs:[], sending:false, err:"", note:"", report:null, consent:null, admin:null, read:null };
+var T = { kind:"lesson", cert:null, tutor:null, st:null, loading:false, conv:null, lesson:1, msgs:[], sending:false, err:"", note:"", report:null, consent:null, admin:null, read:null };
 
 const ECHO_SVG = (size=48,color="#5b49c6",name="Echo")=>`<svg viewBox="0 0 200 200" width="${size}" height="${size}" role="img" aria-label="${esc(name)}, an AI tutor" style="flex:none"><path d="M30 40a28 28 0 0 1 28-28h84a28 28 0 0 1 28 28v76a28 28 0 0 1-28 28H92l-38 34v-34H58a28 28 0 0 1-28-28z" fill="${/^#[0-9a-f]{6}$/i.test(color)?color:"#5b49c6"}"/><circle cx="76" cy="76" r="12" fill="#fffdf8"/><circle cx="124" cy="76" r="12" fill="#fffdf8"/><path d="M76 108q24 18 48 0" stroke="#ffc46b" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="164" cy="26" r="12" fill="#ffc46b" stroke="#fffdf8" stroke-width="4"/></svg>`;
 const AI_LABEL = `<span class="tag" style="background:#eee7fc;color:#5b49c6;font-weight:700">AI tutor, not a person</span>`;
@@ -17,9 +17,9 @@ async function tutorLoad(force){
 async function tutorOpenConv(id){
   const c=(T.st.conversations||[]).find(x=>x.id===id); if(!c) return;
   const m = await sb.from("tutor_messages").select("id,role,body,hidden,fixed,redacted,check_result,created_at").eq("conversation_id",id).order("created_at");
-  T.conv=id; T.lesson=c.lesson; T.msgs=m.data||[]; T.err=""; T.note=""; render(); tutorScroll();
+  T.conv=id; T.lesson=c.lesson; T.kind=c.kind||"lesson"; T.msgs=m.data||[]; T.err=""; T.note=""; render(); tutorScroll();
 }
-function tutorNew(n){ T.conv=null; T.lesson=n; T.msgs=[]; T.err=""; T.note=""; render() }
+function tutorNew(n,kind){ T.kind=kind||"lesson"; T.conv=null; T.lesson=n; T.msgs=[]; T.err=""; T.note=""; render() }
 function tutorScroll(){ setTimeout(()=>{ const b=$("#echo-log"); if(b) b.scrollTop=b.scrollHeight },30) }
 async function tutorSend(e){
   e && e.preventDefault();
@@ -27,7 +27,7 @@ async function tutorSend(e){
   if(!text || T.sending) return;
   T.sending=true; T.err=""; T.note="";
   T.msgs.push({id:"tmp", role:"user", body:text}); box.value=""; render(); tutorScroll();
-  const r = await sb.functions.invoke("ai-tutor",{body:{action:"chat", conversation:T.conv, lesson:T.lesson, text}});
+  const r = await sb.functions.invoke("ai-tutor",{body:{action:"chat", conversation:T.conv, lesson:T.lesson, kind:T.kind, text}});
   T.sending=false;
   const d=r.data||{};
   T.msgs=T.msgs.filter(m=>m.id!=="tmp");
@@ -106,10 +106,9 @@ function tutorPage(){
   const lessons=(s.lessons||[]).filter(l=>l.tutor===tu.slug);
   const outline = `<ol class="small" style="padding-left:18px">${lessons.map(l=>`<li><b>${esc(l.title)}</b>: ${esc(l.summary)}</li>`).join("")}</ol>`;
   const head=`${tutorPicker(tu)}${tutorIntro(tu)}`;
-  if(!s.signed_in) return `<div class="wrap page" style="max-width:760px">${head}<h3>The course</h3>${outline}<div class="notice">Our AI tutors are being tried by a small group first. <a href="#/account">Sign in</a> if you're one of them.</div></div>`;
-  if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}<h3>The course</h3>${outline}<div class="notice">Our AI tutors are being tried by a small group first. They will open to everyone soon.</div></div>`;
+  if(!s.signed_in) return `<div class="wrap page" style="max-width:760px">${head}${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}<div class="notice">Our AI tutors are being tried by a small group first. <a href="#/account">Sign in</a> if you're one of them.</div></div>`;
+  if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}<div class="notice">Our AI tutors are being tried by a small group first. They will open to everyone soon.</div></div>`;
   if(!lessons.length) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice">This tutor has no lessons yet.</div></div>`;
-  const why=s.blocked;
   if(!g.accepted) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Good to know before you start</h3>${TUTOR_RULES}
     ${g.under13?`<div class="notice" style="margin-top:12px">AI tutors are for people aged 13 and over.</div>`:`<button class="btn" style="margin-top:14px" onclick="tutorAccept()">I understand: start learning</button>`}</div></div>`;
   if(g.minor && !g.consented && !g.under13) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Ask a parent or guardian</h3>
@@ -118,25 +117,39 @@ function tutorPage(){
     <form onsubmit="tutorParent(event)" style="display:flex;gap:8px;flex-wrap:wrap"><label class="sr" for="echo-parent">Parent or guardian email</label><input id="echo-parent" type="email" required placeholder="Parent or guardian email" style="flex:1;min-width:220px;padding:10px;border-radius:10px;border:1px solid #d9cfe2"><button class="btn">${g.consent_requested_at?"Send again":"Send email"}</button></form></div></div>`;
   const done=new Set((s.progress||[]).map(p=>p.lesson+":"+p.exercise));
   const lessonDone=l=>(l.exercises||[]).every(e=>done.has(l.n+":"+e.id));
-  const cur=lessons.find(l=>l.n===T.lesson)||lessons[0]; T.lesson=cur.n;
+  const acc=tu.access||{}, staff=!!g.staff, ver=acc.version;
+  const locked=l=>!staff && !ver && l.pos>(tu.free_lessons??1);
+  const canAsk=staff || ver==="anytime";
+  const doneCount=lessons.filter(lessonDone).length, complete=doneCount===lessons.length;
+  let cur=lessons.find(l=>l.n===T.lesson)||lessons[0]; T.lesson=cur.n;
+  const isQ=T.kind==="question";
   const firstAi=T.msgs.findIndex(m=>m.role==="assistant");
   const convs=(s.conversations||[]).filter(c=>c.tutor===tu.slug);
+  const lockedNow=!isQ && locked(cur), askLocked=isQ && !canAsk;
+  const why=s.blocked || (lockedNow?"Unlock the course to continue with lesson "+cur.pos+".":"") || (askLocked?"Open questions come with the any-time course.":"");
+  const pct=Math.round(doneCount/lessons.length*100);
   return `<div class="wrap page">
     ${tutorPicker(tu)}
-    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">${ECHO_SVG(44,tu.color,tu.name)}<h2 style="margin:0">${esc(tu.name)}</h2><span class="muted">${esc(tu.subject)}</span>${AI_LABEL}
-      <span class="small muted" style="margin-left:auto">${g.used_day}/${g.daily_cap} messages today · ${g.used_month}/${g.monthly_cap} this month${g.tester||g.staff?" · test access":""}</span></div>
-    <div style="display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:16px" class="echo-grid">
-      <aside><div class="box" style="padding:12px"><h3 style="margin:0 0 8px;font-size:1rem">Lessons</h3>
-        ${lessons.map(l=>`<button onclick="tutorNew(${l.n})" style="display:block;width:100%;text-align:left;padding:8px;border-radius:8px;border:0;cursor:pointer;margin-bottom:2px;background:${l.n===cur.n?"#eee7fc":"transparent"};color:inherit">${lessonDone(l)?"✓":l.pos+"."} ${esc(l.title)}<div class="small muted">${(l.exercises||[]).filter(e=>done.has(l.n+":"+e.id)).length}/${(l.exercises||[]).length} exercises</div></button>`).join("")}
-        ${lessons.every(lessonDone)?`<div class="ok small" style="margin-top:8px;padding:8px">Course completed. Well done!</div>`:""}
-        ${convs.length?`<h3 style="margin:14px 0 6px;font-size:1rem">Earlier chats</h3>${convs.slice(0,10).map(c=>`<button onclick="tutorOpenConv('${c.id}')" class="small" style="display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:8px;cursor:pointer;background:${c.id===T.conv?"#eee7fc":"transparent"};color:inherit">Lesson ${(lessons.find(l=>l.n===c.lesson)||{}).pos||""} · ${fmtDay(new Date(c.last_at))}</button>`).join("")}`:""}
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px">${ECHO_SVG(44,tu.color,tu.name)}<div><h2 style="margin:0">${esc(tu.subject)}</h2><span class="muted small">Taught by ${esc(tu.name)} · </span>${AI_LABEL}</div></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+      <div style="flex:1;min-width:180px;height:10px;border-radius:5px;background:#eee7fc" role="progressbar" aria-valuenow="${doneCount}" aria-valuemin="0" aria-valuemax="${lessons.length}" aria-label="Course progress"><div style="height:10px;border-radius:5px;width:${pct}%;background:${tu.color}"></div></div>
+      <b>${doneCount} of ${lessons.length} lessons</b>
+      <span class="tag ${ver?"ok":"group"}">${ver==="anytime"?"Any-time course":ver==="team"?"Team class":staff?"Staff access":"Lesson 1 free"}</span>
+      <span class="small muted">${acc.used||0}/${acc.cap??tu.course_cap} course messages · ${g.used_day}/${g.daily_cap} today${g.tester||staff?" · test access":""}</span></div>
+    ${complete?certBox(tu):""}
+    <div style="display:grid;grid-template-columns:minmax(200px,270px) 1fr;gap:16px" class="echo-grid">
+      <aside><div class="box" style="padding:12px">
+        ${tu.anytime_enabled!==false?`<button class="btn ${isQ?"":"ghost"} sm" style="width:100%;margin-bottom:10px" onclick="tutorNew(${cur.n},'question')">Ask ${esc(tu.name)} a question${canAsk?"":" 🔒"}</button>`:""}
+        <h3 style="margin:0 0 8px;font-size:1rem">Lessons</h3>
+        ${lessons.map(l=>`<button onclick="tutorNew(${l.n})" style="display:block;width:100%;text-align:left;padding:8px;border-radius:8px;border:0;cursor:pointer;margin-bottom:2px;background:${!isQ&&l.n===cur.n?"#eee7fc":"transparent"};color:inherit">${lessonDone(l)?"✓":locked(l)?"🔒":l.pos+"."} ${esc(l.title)}<div class="small muted">${l.pos<=(tu.free_lessons??1)&&!ver&&!staff?"Free · ":""}${(l.exercises||[]).filter(e=>done.has(l.n+":"+e.id)).length}/${(l.exercises||[]).length} exercises</div></button>`).join("")}
+        ${convs.length?`<h3 style="margin:14px 0 6px;font-size:1rem">Earlier chats</h3>${convs.slice(0,10).map(c=>`<button onclick="tutorOpenConv('${c.id}')" class="small" style="display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:8px;cursor:pointer;background:${c.id===T.conv?"#eee7fc":"transparent"};color:inherit">${c.kind==="question"?"Questions":"Lesson "+((lessons.find(l=>l.n===c.lesson)||{}).pos||"")} · ${fmtDay(new Date(c.last_at))}</button>`).join("")}`:""}
       </div></aside>
       <section class="box" style="display:flex;flex-direction:column;min-height:480px;padding:0;overflow:hidden">
-        <div style="padding:10px 14px;border-bottom:1px solid #e2d9e9;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Lesson ${cur.pos}: ${esc(cur.title)}</b>
+        <div style="padding:10px 14px;border-bottom:1px solid #e2d9e9;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${isQ?"Ask "+esc(tu.name)+" anything about the course or AI":"Lesson "+cur.pos+": "+esc(cur.title)}</b>
           <span class="small muted" style="margin-left:auto">${esc(tu.name)} is an AI, not a person</span>
-          ${T.conv?`<button class="btn ghost sm" onclick="tutorNew(${cur.n})">New chat</button><button class="btn ghost sm" onclick="tutorDelete()">Delete chat</button>`:""}</div>
-        <div id="echo-log" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;max-height:60vh">
-          ${T.msgs.length?"":`<div class="muted small">${esc(cur.summary)}<br><br>Say hello to start, or try: <i>"What will I learn in this lesson?"</i></div>`}
+          ${T.conv?`<button class="btn ghost sm" onclick="tutorNew(${cur.n},T.kind)">New chat</button><button class="btn ghost sm" onclick="tutorDelete()">Delete chat</button>`:""}</div>
+        ${lockedNow||askLocked?unlockBox(tu):`<div id="echo-log" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;max-height:60vh">
+          ${T.msgs.length?"":`<div class="muted small">${isQ?`Ask about anything in the course, or about using AI in daily life, study or work. ${esc(tu.name)} stays on this subject.`:esc(cur.summary)+`<br><br>Say hello to start, or try: <i>"What will I learn in this lesson?"</i>`}</div>`}
           ${T.msgs.map((m,i)=>bubble(m,i===firstAi,tu)).join("")}
           ${T.sending?`<div class="small muted" style="display:flex;gap:6px;align-items:center">${ECHO_SVG(22,tu.color,tu.name)} ${esc(tu.name)} is writing…</div>`:""}
         </div>
@@ -144,10 +157,11 @@ function tutorPage(){
         ${T.err||why?`<div class="notice small" style="margin:0 14px 8px">${esc(T.err||why)}</div>`:""}
         <form onsubmit="tutorSend(event)" style="display:flex;gap:8px;padding:12px;border-top:1px solid #e2d9e9">
           <label class="sr" for="echo-text">Message to ${esc(tu.name)}</label>
-          <textarea id="echo-text" rows="2" maxlength="${g.max_input_chars||2000}" placeholder="Write to ${esc(tu.name)}…" style="flex:1;resize:vertical;padding:10px;border-radius:10px;border:1px solid #d9cfe2;font:inherit" onkeydown="if(event.key==='Enter'&&!event.shiftKey){tutorSend(event)}" ${why||T.sending?"disabled":""}></textarea>
-          <button class="btn" ${why||T.sending?"disabled":""}>Send</button></form>
+          <textarea id="echo-text" rows="2" maxlength="${g.max_input_chars||2000}" placeholder="Write to ${esc(tu.name)}…" style="flex:1;min-width:0;resize:vertical;padding:10px;border-radius:10px;border:1px solid #d9cfe2;font:inherit" onkeydown="if(event.key==='Enter'&&!event.shiftKey){tutorSend(event)}" ${why||T.sending?"disabled":""}></textarea>
+          <button class="btn" ${why||T.sending?"disabled":""}>Send</button></form>`}
       </section>
     </div>
+    ${tu.notice?`<div class="notice small" style="margin-top:14px">${esc(tu.notice)}</div>`:""}
     <details style="margin-top:14px"><summary class="small">About the AI tutors and your chats</summary>${TUTOR_RULES}</details>
     ${T.report?`<dialog open style="position:fixed;inset:0;margin:auto;max-width:420px;z-index:50;padding:20px;border-radius:14px"><h3 style="margin-top:0">Report this answer</h3>
       <form onsubmit="tutorReportSend(event)"><div class="field"><label for="rr">What is wrong?</label><select id="rr" name="reason" required><option value="harmful">Harmful or unsafe</option><option value="wrong">Wrong or misleading</option><option value="age">Inappropriate for my age</option><option value="uncomfortable">Made me uncomfortable</option><option value="other">Other</option></select></div>
@@ -155,6 +169,54 @@ function tutorPage(){
       <div style="display:flex;gap:8px"><button class="btn">Send report</button><button type="button" class="btn ghost" onclick="T.report=null;render()">Cancel</button></div></form></dialog>`:""}
   </div>
   <style>@media(max-width:760px){.echo-grid{grid-template-columns:1fr!important}.echo-grid aside{order:2}}</style>`;
+}
+
+/* ---------- course: prices, unlock, certificate ---------- */
+function priceText(tu, v){
+  const launch=tu["price_"+v+"_launch"], reg=tu["price_"+v];
+  const f=x=>"$"+Number(x).toLocaleString("en-US",{maximumFractionDigits:2});
+  if(tu.launch_pricing && launch!=null) return `<b>${f(launch)}</b> launch price${reg!=null?` <span class="muted">(then ${f(reg)})</span>`:""}`;
+  if(reg!=null) return `<b>${f(reg)}</b>`;
+  return `<span class="muted">Price coming soon</span>`;
+}
+function courseFacts(tu){
+  const n=tu.lesson_count||0;
+  return `<div class="grid2" style="margin:12px 0">
+    ${tu.team_enabled!==false?`<div class="box"><h3 style="margin:0 0 4px">Team class</h3><p class="small" style="margin:0 0 6px">Learn in a small group with ${esc(tu.name)} at set times: ${tu.team_per_week} classes a week, about ${Math.ceil(n/(tu.team_per_week||3))} weeks.</p>${priceText(tu,"team")} <span class="small muted">per person</span></div>`:""}
+    ${tu.anytime_enabled!==false?`<div class="box"><h3 style="margin:0 0 4px">Any-time course</h3><p class="small" style="margin:0 0 6px">One-on-one with ${esc(tu.name)} whenever suits you, plus open questions about the course and AI.</p>${priceText(tu,"anytime")}</div>`:""}
+  </div>
+  <p class="small muted">${n} lessons of about 45 minutes · ${esc(tu.level||"Beginner")} · ages ${tu.min_age||13}+ · lesson 1 is free · one-time price, no subscription · ends with a graded final project and a "Completed at SeastackSchool" certificate.${tu.audience?" "+esc(tu.audience):""}</p>`;
+}
+function unlockBox(tu){
+  return `<div style="padding:18px;flex:1"><h3 style="margin-top:0">Unlock the course</h3>
+    <p>Lesson 1 is free. Unlock the course to continue with all ${tu.lesson_count} lessons and the certificate.</p>
+    ${courseFacts(tu)}
+    <div class="notice small">Buying isn't open yet. Nothing is charged. Testers: ask SeastackSchool to unlock the course for you.</div></div>`;
+}
+function certBox(tu){
+  if(tu.certificate) return `<div class="ok" style="padding:12px;border-radius:12px;margin-bottom:12px">🎓 Course completed. <a href="#/certificate/${tu.certificate}">See your certificate</a> · anyone with the link can check it.</div>`;
+  return `<div class="ok" style="padding:12px;border-radius:12px;margin-bottom:12px"><b>🎓 You completed the course!</b> Choose the name to show on your certificate (it can be public, so a first name is fine).
+    <form onsubmit="certClaim(event,'${tu.slug}')" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><label class="sr" for="cert-name">Name on the certificate</label><input id="cert-name" required minlength="2" maxlength="60" placeholder="Name to show" style="flex:1;min-width:180px"><button class="btn sm">Get my certificate</button></form></div>`;
+}
+async function certClaim(e, slug){
+  e.preventDefault(); const r=await sb.rpc("tutor_certificate_claim",{p_tutor:slug, p_name:$("#cert-name").value});
+  if(r.error) return toast(r.error.message);
+  location.hash="#/certificate/"+r.data; T.st=null;
+}
+async function certLoad(id){ const r=await sb.rpc("tutor_certificate_view",{p_id:id}); T.cert={id, d:r.data||{found:false}}; render() }
+function certPage(id){
+  if(!/^[0-9a-f-]{36}$/i.test(id||"")) return `<div class="wrap page"><div class="notice">This certificate link is not complete.</div></div>`;
+  if(!T.cert || T.cert.id!==id){ certLoad(id); return `<div class="wrap page"><p class="muted">Loading…</p></div>` }
+  const d=T.cert.d;
+  if(!d || !d.found) return `<div class="wrap page"><div class="notice">No certificate was found at this link.</div></div>`;
+  return `<div class="wrap page" style="max-width:720px"><div class="box" style="text-align:center;padding:32px 20px;border:3px solid #5b49c6">
+    <div class="small muted" style="letter-spacing:.1em;text-transform:uppercase">SeastackSchool</div>
+    <h1 style="margin:10px 0 4px">Completed at SeastackSchool</h1>
+    <p style="font-size:1.4rem;margin:16px 0 4px"><b>${esc(d.name)}</b></p>
+    <p>completed the ${d.lessons}-lesson course</p><p style="font-size:1.2rem"><b>${esc(d.course)}</b></p>
+    <p class="small">on ${new Date(d.issued_at).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}, including a graded final project.</p>
+    <p class="small muted" style="margin-top:20px">Taught by ${esc(d.tutor)}, an AI tutor made by Seastack (not a person). This is a SeastackSchool course certificate, not an official qualification.</p>
+    <p class="small muted">Check link: ${esc(location.href)}</p></div></div>`;
 }
 
 /* ---------- parent consent page ---------- */
@@ -266,6 +328,24 @@ function tutorEditorBox(){
       </div>
       <label class="field">One-line description for learners<input name="tagline" maxlength="300" value="${esc(e.tagline||"")}"></label>
       <label class="field">What this tutor teaches (instructions for the AI; the safety rules are added automatically)<textarea name="job" required minlength="20" maxlength="2000" rows="3">${esc(e.job||"")}</textarea></label>
+      <h4 style="margin:10px 0 4px">Course</h4>
+      <div class="grid2">
+        <label class="field">Who it is for<input name="audience" maxlength="300" value="${esc(e.audience||"")}"></label>
+        <label class="field">Level<input name="level" maxlength="40" value="${esc(e.level||"Beginner")}"></label>
+        <label class="field">Minimum age<input name="min_age" type="number" min="13" max="99" value="${e.min_age??13}"></label>
+        <label class="field">Free lessons<input name="free_lessons" type="number" min="0" max="20" value="${e.free_lessons??1}"></label>
+        <label class="field">Messages included per learner<input name="course_cap" type="number" min="0" max="10000" value="${e.course_cap??600}"></label>
+        <label class="field">Team classes per week<input name="team_per_week" type="number" min="1" max="7" value="${e.team_per_week??3}"></label>
+        <label class="field">Team class: launch price ($)<input name="price_team_launch" inputmode="decimal" value="${e.price_team_launch??""}"></label>
+        <label class="field">Team class: regular price ($)<input name="price_team" inputmode="decimal" value="${e.price_team??""}"></label>
+        <label class="field">Any-time: launch price ($)<input name="price_anytime_launch" inputmode="decimal" value="${e.price_anytime_launch??""}"></label>
+        <label class="field">Any-time: regular price ($)<input name="price_anytime" inputmode="decimal" value="${e.price_anytime??""}"></label>
+      </div>
+      <label class="field">Notice shown on the course page (for example "General knowledge, not legal advice")<textarea name="notice" maxlength="1000" rows="2">${esc(e.notice||"")}</textarea></label>
+      <div style="display:flex;gap:14px;flex-wrap:wrap" class="small">
+        <label><input type="checkbox" name="team_enabled" ${e.team_enabled!==false?"checked":""}> Offer the team class</label>
+        <label><input type="checkbox" name="anytime_enabled" ${e.anytime_enabled!==false?"checked":""}> Offer the any-time course</label>
+        <label><input type="checkbox" name="launch_pricing" ${e.launch_pricing!==false?"checked":""}> Show launch prices</label></div>
       <label class="field">Lessons (1 to 20). Each lesson: title, summary, teach, and exercises with id, task and criteria. Edit the text inside the quotes.<textarea name="lessons" required rows="14" style="font-family:Consolas,monospace;font-size:12px">${esc(JSON.stringify(e.lessons&&e.lessons.length?e.lessons:TUTOR_EXAMPLE,null,2))}</textarea></label>
       <label class="small" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" name="enabled" ${e.enabled?"checked":""}> Show this tutor to learners (when unticked, only staff see it, for testing)</label>
       <label class="field" style="max-width:160px">Order in the list<input name="sort" type="number" value="${e.sort??100}"></label>
@@ -273,19 +353,32 @@ function tutorEditorBox(){
     </form>` : "";
   return `<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Tutors (${list.length})</h3>
     <p class="small muted">Each AI tutor teaches one subject and is always labelled "AI tutor, not a person". The same safety rules, age rules, limits and budget apply to all of them.</p>
-    ${list.map(t=>`<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #f0eaf5">${ECHO_SVG(28,t.color,t.name)}<b>${esc(t.name)}</b><span class="small muted">${esc(t.subject)} · ${t.lessons.length} lessons</span><span class="tag ${t.enabled?"ok":"group"}">${t.enabled?"Shown":"Hidden (staff only)"}</span>
+    ${list.map(t=>`<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #f0eaf5">${ECHO_SVG(28,t.color,t.name)}<b>${esc(t.name)}</b><span class="small muted">${esc(t.subject)} · ${t.lessons.length} lessons · ${t.price_team_launch!=null?"team $"+t.price_team_launch:"team price not set"} · ${t.price_anytime_launch!=null?"any-time $"+t.price_anytime_launch:"any-time price not set"}</span><span class="tag ${t.enabled?"ok":"group"}">${t.enabled?"Shown":"Hidden (staff only)"}</span>
       <span style="margin-left:auto;display:flex;gap:6px"><a class="btn ghost sm" href="#/tutor/${t.slug}">Try</a>${A.boss?`<button class="btn ghost sm" onclick="tutorEditOpen('${t.slug}')">Edit</button>`:""}</span></div>`).join("")}
     ${A.boss && !e?`<button class="btn sm" style="margin-top:10px" onclick="T.edit={isNew:true,enabled:false};render()">Add an AI tutor</button>`:""}
+    ${list.map(t=>`<div style="margin-top:14px;border-top:1px solid #e2d9e9;padding-top:10px"><h4 style="margin:0 0 6px">Unlocked: ${esc(t.subject)} (${(t.enrolments||[]).length})</h4>
+      <p class="small muted">Payments are off, so nobody can buy. Unlock the full course for a tester or staff member here.</p>
+      ${(t.enrolments||[]).map(x=>`<span class="chip" style="margin:0 6px 6px 0">${esc(x.email)} · ${x.version==="anytime"?"Any-time":"Team"}${A.boss?` <button aria-label="Remove" style="border:0;background:none;cursor:pointer" onclick="tutorEnrol(null,'${t.slug}','${esc(x.email)}','')">×</button>`:""}</span>`).join("")}
+      ${A.boss?`<form onsubmit="tutorEnrol(event,'${t.slug}')" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><label class="sr" for="en-${t.slug}">Email</label><input id="en-${t.slug}" type="email" required placeholder="person@example.com" style="flex:1;min-width:200px;max-width:320px"><select id="ev-${t.slug}"><option value="anytime">Any-time</option><option value="team">Team class</option></select><button class="btn sm">Unlock</button></form>`:""}</div>`).join("")}
     ${form}</div>`;
+}
+async function tutorEnrol(e, slug, email, ver){
+  e && e.preventDefault();
+  const r=await sb.rpc("boss_tutor_enrol",{p_email: email ?? $("#en-"+slug).value, p_tutor:slug, p_version: ver ?? $("#ev-"+slug).value});
+  if(r.error) return toast(r.error.message); toast(ver===""?"Removed":"Course unlocked"); T.st=null; adminTutorLoad();
 }
 function tutorEditOpen(slug){ const t=(T.admin.tutors||[]).find(x=>x.slug===slug); T.edit={...t,isNew:false}; render() }
 async function tutorEditSave(ev){
   ev.preventDefault(); const f=ev.target; let lessons;
   try{ lessons=JSON.parse(f.lessons.value) }catch(e){ return toast("The lessons text has a typing mistake (a missing quote, comma or bracket). Please check it.") }
-  const p={slug:f.slug.value.trim().toLowerCase(), name:f.name.value.trim(), subject:f.subject.value.trim(), tagline:f.tagline.value.trim(), job:f.job.value.trim(), color:f.color.value, enabled:f.enabled.checked, sort:+f.sort.value||100, lessons};
+  const p={slug:f.slug.value.trim().toLowerCase(), name:f.name.value.trim(), subject:f.subject.value.trim(), tagline:f.tagline.value.trim(), job:f.job.value.trim(), color:f.color.value, enabled:f.enabled.checked, sort:+f.sort.value||100, lessons,
+    audience:f.audience.value.trim(), level:f.level.value.trim(), min_age:+f.min_age.value||13, free_lessons:+f.free_lessons.value, course_cap:+f.course_cap.value,
+    team_per_week:+f.team_per_week.value||3, price_team_launch:f.price_team_launch.value.trim(), price_team:f.price_team.value.trim(),
+    price_anytime_launch:f.price_anytime_launch.value.trim(), price_anytime:f.price_anytime.value.trim(), notice:f.notice.value.trim(),
+    team_enabled:f.team_enabled.checked, anytime_enabled:f.anytime_enabled.checked, launch_pricing:f.launch_pricing.checked};
   const r=await sb.rpc("boss_tutor_save",{p}); if(r.error) return toast(r.error.message);
   T.edit=null; T.st=null; toast("Tutor saved"); adminTutorLoad();
 }
 
 // tutor.js loads after accounts.js has drawn the first page
-if(["tutor","tutor-consent"].includes(routeName()) || A.adminTab==="tutor") render();
+if(["tutor","tutor-consent","certificate"].includes(routeName()) || A.adminTab==="tutor") render();
