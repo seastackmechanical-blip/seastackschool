@@ -48,7 +48,7 @@ function teacherMore(t){
   if(!t || !t.real) return "";
   const q=t.quals||[];
   return `<h3>Teacher level</h3><p style="margin:0 0 4px">${rankTag(t)} <span class="small muted">${t.lessons} ${t.lessons===1?"lesson":"lessons"} taught on SeastackSchool</span></p>
-    <p class="small muted" style="margin:0 0 12px">${["New on SeastackSchool. Identity and qualifications are not both verified yet.","Identity checked and at least one qualification verified by SeastackSchool.","Verified, with 10 or more lessons taught here and good ratings.","Verified, with 50 or more lessons taught here and ratings averaging 4.5 or higher."][t.lvl||0]} The level is worked out automatically and cannot be bought or set by hand.</p>
+    <p class="small muted" style="margin:0 0 12px">${[t.checked?"New on SeastackSchool. Identity is checked; no qualification has been verified yet.":q.length?"New on SeastackSchool. Identity has not been checked yet.":"New on SeastackSchool. Identity and qualifications have not been checked yet.","Identity checked and at least one qualification verified by SeastackSchool.","Verified, with 10 or more lessons taught here and good ratings.","Verified, with 50 or more lessons taught here and ratings averaging 4.5 or higher."][t.lvl||0]} The level is worked out automatically and cannot be bought or set by hand.</p>
     ${(t.teaches||[]).length?`<h3>Teaches</h3><div class="chips">${t.teaches.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}</div>`:""}
     ${(t.subj||[]).length?`<h3>Subjects</h3><div class="chips">${t.subj.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}</div>`:""}
     ${t.edu?`<h3>Education</h3><p style="white-space:pre-line">${esc(t.edu)}</p>`:""}
@@ -958,12 +958,13 @@ function teacherPhotoBox(){
       <div style="flex:1;min-width:200px"><p class="muted small" style="margin:0 0 8px">A clear photo of your face helps families trust your profile. It is public once your account is approved. SeastackSchool can remove a photo that isn't suitable.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="file" id="photofile" accept=".jpg,.jpeg,.png,.webp" aria-label="Choose a photo"><button class="btn sm" id="photobtn" onclick="uploadPhoto()">${t.photo?"Replace photo":"Upload photo"}</button>${t.photo?`<button class="btn ghost sm" onclick="dropPhoto()">${A.removingPhoto?"Confirm remove":"Remove"}</button>`:""}</div></div></div></div>`;
 }
+// In a tall photo the face is near the top, so the square is taken from there, not from the middle.
 // Shrinks the chosen picture to a 480px square in the browser, so uploads are small whatever the camera produced.
 function squarePhoto(file){
   return new Promise((ok,fail)=>{
     const img=new Image(), url=URL.createObjectURL(file);
     img.onload=()=>{ const s=Math.min(img.naturalWidth,img.naturalHeight), cv=document.createElement("canvas"); cv.width=cv.height=480;
-      cv.getContext("2d").drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,480,480); URL.revokeObjectURL(url);
+      cv.getContext("2d").drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)*.12,s,s,0,0,480,480); URL.revokeObjectURL(url);
       cv.toBlob(b=>b?ok(b):fail(new Error("no image")),"image/jpeg",0.86) };
     img.onerror=()=>{ URL.revokeObjectURL(url); fail(new Error("not an image")) };
     img.src=url;
@@ -2447,9 +2448,16 @@ var INSTALL_EVT = null;
 var IN_APP = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true || /SeastackSchoolApp/.test(navigator.userAgent);
 var ON_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 if("serviceWorker" in navigator && location.protocol==="https:") window.addEventListener("load",()=>{ navigator.serviceWorker.register("sw.js").catch(()=>{}) });
-window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); INSTALL_EVT=e; appBar(false) });
+window.addEventListener("beforeinstallprompt", e=>{ e.preventDefault(); INSTALL_EVT=e; appBarSoon() });
 window.addEventListener("appinstalled", ()=>{ INSTALL_EVT=null; const b=$("#appbar"); if(b) b.remove(); toast("SeastackSchool is installed") });
 window.addEventListener("offline", ()=>toast("You are offline. Booking and messages need a connection."));
+// Offer the app only once the visitor has looked around: on their second page change, or after 45 seconds.
+var APPBAR_SOON = false;
+function appBarSoon(){
+  if(APPBAR_SOON) return; APPBAR_SOON=true;
+  let n=0, done=false; const go=()=>{ if(done) return; done=true; window.removeEventListener("hashchange",on); appBar(false) }, on=()=>{ if(++n>=2) go() };
+  window.addEventListener("hashchange",on); setTimeout(go,45000);
+}
 // The bar offers the app on phones. `asked` is true when the person pressed "Get the app" themselves.
 function appBar(asked){
   const old=$("#appbar"); if(old) old.remove();
@@ -2461,11 +2469,10 @@ function appBar(asked){
   const how = INSTALL_EVT ? "" : ON_IOS ? "In Safari, tap the Share button, then <b>Add to Home Screen</b>."
     : "On your phone, open seastackschool.com in Chrome, open the menu, then choose <b>Install app</b> or <b>Add to Home screen</b>.";
   const b=document.createElement("div"); b.id="appbar"; b.setAttribute("role","region"); b.setAttribute("aria-label","Get the SeastackSchool app");
-  b.style.cssText="position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.08);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:12px;align-items:center";
-  b.innerHTML=`<img src="app/icon-192.png" alt="" width="44" height="44" style="border-radius:10px;flex:none">
-    <div style="flex:1;min-width:0"><b>Get the SeastackSchool app</b><div class="small muted">${how||"Free. Opens full screen from your home screen."}</div></div>
+  b.innerHTML=`<img src="app/icon-192.png" alt="" width="36" height="36" style="border-radius:9px;flex:none">
+    <div class="txt"><b>Get the app</b><div class="small muted">${how||`Free. <a href="#/app" onclick="appBarClose()">More</a>`}</div></div>
     ${INSTALL_EVT?`<button class="btn sm" onclick="installApp()">Install</button>`:""}
-    <a class="btn sm ghost" href="#/app" onclick="appBarClose()">More</a><button class="btn sm ghost" aria-label="Close" onclick="appBarClose()">Not now</button>`;
+    <button class="x" aria-label="Not now" onclick="appBarClose()">&times;</button>`;
   document.body.appendChild(b);
 }
 function appBarClose(){ const b=$("#appbar"); if(b) b.remove(); try{ localStorage.setItem("ss:appbar","no") }catch(e){} }
@@ -2478,7 +2485,7 @@ async function installApp(){
 (function(){
   const ft=document.querySelector("footer .footer-top");
   if(ft && !IN_APP){ const a=document.createElement("a"); a.href="#"; a.id="getapp"; a.textContent="Get the app"; a.style.cssText="margin-left:auto;font-weight:700"; a.href="#/app"; ft.appendChild(a) }
-  if(ON_IOS && !IN_APP) setTimeout(()=>appBar(false), 4000);
+  if(ON_IOS && !IN_APP) appBarSoon();
 })();
 
 // The "Get the app" page: every way to put SeastackSchool on a phone.

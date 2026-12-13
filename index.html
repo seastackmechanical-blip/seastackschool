@@ -11,6 +11,11 @@
 <meta property="og:title" content="SeastackSchool | Live online classes with teachers everywhere">
 <meta property="og:description" content="Live online lessons with teachers anywhere. Private lessons or small group classes, shown in your own time zone.">
 <meta property="og:url" content="https://seastackmechanical-blip.github.io/seastackschool/">
+<meta property="og:image" content="https://seastackmechanical-blip.github.io/seastackschool/app/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SeastackSchool. Go beyond what you already know.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -290,6 +295,20 @@ html[data-art-paused="true"] .class-art::before,html[data-art-paused="true"] .cl
 html[data-art-paused="true"] .art-illustration{--mx:0!important;--my:0!important;--sc:1!important}
 .art-illustration.art-off>:first-child{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.class-art::before,.class-art::after,.art-illustration>:first-child,.map-node{animation:none!important}.art-illustration{transition:none;transform:none}.feature-card.pre{opacity:1;transform:none}}
+/* Interface audit fixes, Dec 2026: darker small text, thumb-sized controls, a footer that breathes. */
+:root{--muted:#62637a}
+.notice{color:#3f4d33}.notice.bad{color:#8f3a4a}
+.tag.private{color:#5a3bb0}.tag.group,.tag.ok{color:#40592a}
+.promise-bar .wrap,.eyebrow,.popular,.map-top,.map-bottom,.map-bottom b,.map-caption,.format-card a,.teacher-line,.feature-meta,footer{color:#5f5370}
+.price b{color:#4b3a86}.chip{color:#54426f}.chip[aria-pressed="true"]{color:#fff}
+.places{color:#2b6340}.places.low{color:#a5243f}
+.footer-top .logo{margin:0 14px 0 12px}
+.sortby{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.popular button{min-height:32px}.chips .chip{min-height:36px}
+@media(max-width:760px){nav.main a{min-height:44px;display:inline-flex;align-items:center}.chips .chip,.sortby,.tzpick{min-height:44px}.popular button{min-height:44px;padding-inline:6px}.map-caption{display:none}.footer-top{flex-wrap:wrap;justify-content:flex-start;align-items:center}.footer-top .logo{margin:0}.map-node{min-height:40px}}
+main#app .page{padding-bottom:40px}
+#appbar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(0,0,0,.08);padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center}
+#appbar .txt{flex:1;min-width:0;line-height:1.3}#appbar .x{flex:none;width:44px;height:44px;border:0;background:none;font-size:24px;line-height:1;color:var(--muted);cursor:pointer}#appbar .btn{flex:none;min-height:44px}
 </style>
 <meta name="google-site-verification" content="XisTNu1D0BEj--KBXWsAU37kdrpjsZm67OZF-lmMoow" />
 <link rel="manifest" href="manifest.webmanifest">
@@ -610,7 +629,7 @@ function matches(c){
 function renderResults(){
   const el=$("#results"); if(!el) return;
   const list=sortClasses(allClasses().filter(matches));
-  el.innerHTML = `<div class="results-head"><h2 style="margin:0">${list.length} ${list.length===1?"class":"classes"}</h2><span class="small muted" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label style="display:flex;gap:6px;align-items:center">Sort by <select aria-label="Sort classes" onchange="S.filters.sort=this.value;renderResults()">${SORTS.map(([v,l])=>`<option value="${v}" ${(S.filters.sort||"")===v?"selected":""}>${l}</option>`).join("")}</select></label>Times in ${esc(TZ)}</span></div>
+  el.innerHTML = `<div class="results-head"><h2 style="margin:0">${list.length} ${list.length===1?"class":"classes"}</h2><span class="small muted" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label style="display:flex;gap:6px;align-items:center">Sort by <select class="sortby" aria-label="Sort classes" onchange="S.filters.sort=this.value;renderResults()">${SORTS.map(([v,l])=>`<option value="${v}" ${(S.filters.sort||"")===v?"selected":""}>${l}</option>`).join("")}</select></label>Times in ${esc(TZ)}</span></div>
   <p class="notice" style="margin-top:0">Every teacher here has been approved by SeastackSchool. Classes can be booked with a free student or parent account.<span class="paynote"> Online payment is not open yet.</span></p>
   ${list.length? `<div class="list">${list.map(card).join("")}</div>` :
    ((typeof A!=="undefined"&&!A.ready)?`<div class="empty"><p class="muted">Loading classes…</p></div>`:`<div class="empty"><h3>No classes match these filters</h3><p class="muted">Try removing the age or time filter, or search a broader subject.</p></div>`)}`;
@@ -629,7 +648,7 @@ function card(c){
     </div>
     <div class="price">
       <b>${money(c.price)}</b><span class="small muted">per lesson</span>
-      <div class="places ${left<=2?"low":""}">${nx?(c.type==="private"?"Available":left+" of "+c.cap+" places left"):"Full"}</div>
+      <div class="places ${!nx||(c.type!=="private"&&left<=2)?"low":""}">${nx?(c.type==="private"?"Available":left+" of "+c.cap+" places left"):"Full"}</div>
       <button class="btn sm" style="margin-top:8px" onclick="openBooking('${c.id}')" ${nx||!c.real?"":"disabled"}>${c.real?"Book":"Preview"}</button>
     </div>
   </article>`;
@@ -650,7 +669,7 @@ function profile(id){
     <div class="cols">
       <div>
         <div class="box">${t.intro?`<h3>About me</h3><p>${esc(t.intro)}</p>`:""}${t.exp?`<h3>Experience</h3><p>${esc(t.exp)}</p>`:""}${teacherMore(t)}
-          <h3>Teaching languages</h3><div class="chips">${t.langs.map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div></div>
+          ${t.langs.filter(Boolean).length?`<h3>Teaching languages</h3><div class="chips">${t.langs.filter(Boolean).map(l=>`<span class="chip">${esc(l)}</span>`).join("")}</div>`:""}</div>
         <h3>Classes</h3><div class="list">${allClasses().filter(c=>c.t===id).map(card).join("")}</div>
       </div>
       <div>
@@ -851,7 +870,7 @@ $("#tzpick").innerHTML=tzOptions();
 $("#dlg").addEventListener("close",()=>{ if(BK.step==="done") render() });
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="accounts.js?v=52"></script>
+<script src="accounts.js?v=53"></script>
 <script src="tutor.js?v=13"></script>
 
 </body>
