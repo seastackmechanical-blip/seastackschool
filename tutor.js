@@ -296,6 +296,7 @@ function adminTutor(){
             <button class="btn ghost sm" onclick="adminTutorSet({paused:${!s.paused}})">${s.paused?"Restart the AI teachers":"Pause all AI teachers"}</button>
             <button class="btn ghost sm" onclick="if(confirm('${s.enabled?"Close the AI teachers to the public again?":"Open the enabled AI teachers to every eligible learner? Check the safety review and the lawyer items first."}'))adminTutorSet({enabled:${!s.enabled}})">${s.enabled?"Close to the public":"Open to everyone"}</button></div>`:""}
       </div></div>
+    ${costReportBox()}
     ${tutorEditorBox()}
     <div class="box" style="margin-top:16px"><h3 style="margin-top:0">Testers (${a.testers.length})</h3>
       <p class="small muted">While the AI teachers are closed, only staff and these email addresses can use it. They still need a student or parent account (13+, under-18s with parent agreement).</p>
@@ -312,6 +313,58 @@ function adminTutor(){
       :`<p class="small muted">No reports.</p>`}</div>
     ${T.read?`<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Chat, lesson ${T.read.lesson} ${T.read.flagged?`<span class="tag bad">${esc(T.read.flagged)}</span>`:""} <button class="btn ghost sm" onclick="T.read=null;render()">Close</button></h3>
       <div style="display:flex;flex-direction:column;gap:8px">${T.read.messages.map(m=>`<div class="small" style="padding:8px;border-radius:8px;background:${m.role==="user"?"#eee7fc":"#fff"};border:1px solid #e2d9e9;white-space:pre-wrap"><b>${m.role==="user"?"Learner":"Echo"+(m.fixed?" (fixed text)":"")}</b>${m.hidden?" · hidden after report":""}${m.redacted?" · details removed":""} · ${fmtDay(new Date(m.at))} ${fmtTime(new Date(m.at))}<br>${esc(m.body)}</div>`).join("")}</div></div>`:""}
+  </div>`;
+}
+
+/* ---------- AI cost report (Payments & Finance): measured cost per lesson / learner / course ---------- */
+async function costLoad(){
+  const g=id=>{const e=$(id); return e&&e.value?e.value:null};
+  const r=await sb.rpc("staff_tutor_cost_report",{p_from:g("#cr-from"), p_to:g("#cr-to"), p_cohort:g("#cr-cohort"), p_staff:!!($("#cr-staff")&&$("#cr-staff").checked)});
+  T.cost = r.error ? {error:r.error.message} : r.data; render();
+}
+async function costCohort(e){
+  e.preventDefault(); const r=await sb.rpc("boss_tutor_cohort",{p_email:$("#cc-email").value, p_cohort:$("#cc-name").value});
+  if(r.error) return toast(r.error.message); toast("Saved"); costLoad();
+}
+async function costInvoice(e){
+  e.preventDefault(); const r=await sb.rpc("boss_tutor_invoice",{p_month:$("#ci-month").value+"-01", p_amount:$("#ci-amount").value});
+  if(r.error) return toast(r.error.message); toast("Invoice saved"); costLoad();
+}
+function costReportBox(){
+  if(!T.cost){ costLoad(); return `<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Cost report</h3><p class="small muted">Loading…</p></div>` }
+  const c=T.cost, $$=v=>v==null?"–":"$"+Number(v).toFixed(2), $4=v=>v==null?"–":"$"+Number(v).toFixed(3);
+  if(c.error) return `<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Cost report</h3><div class="notice">${esc(c.error)}</div></div>`;
+  const VER={free:"Free lesson",team:"Team class",anytime:"Any-time"};
+  const est={team:"our $1 · adviser $10",anytime:"our $7 (max $18) · adviser $25",free:"about $0.20"};
+  return `<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Cost report <span class="small muted">(measured AI cost; staff use left out unless ticked)</span></h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+      <div class="field" style="margin:0"><label for="cr-from">From</label><input id="cr-from" type="date" value="${c.from}"></div>
+      <div class="field" style="margin:0"><label for="cr-to">To</label><input id="cr-to" type="date" value="${c.to}"></div>
+      <div class="field" style="margin:0"><label for="cr-cohort">Group</label><select id="cr-cohort"><option value="">All learners</option>${(c.cohorts||[]).map(x=>`<option ${x===c.cohort?"selected":""}>${esc(x)}</option>`).join("")}</select></div>
+      <label class="small"><input id="cr-staff" type="checkbox" ${c.staff_included?"checked":""}> include staff</label>
+      <button class="btn sm" onclick="costLoad()">Show</button></div>
+    <p class="small">Total: <b>${$$(c.total)}</b> · this month ${$$(c.month_spent)} of ${$$(c.budget)} budget · free first lesson ${$4(c.free_per_new_learner)} per new learner · saved by caching ${$$(c.cache_saved)}
+      ${Number(c.unknown_price)>0?` · <span class="tag bad">${$$(c.unknown_price)} at an unknown model price</span>`:""}</p>
+    ${c.rows.length?`<div style="overflow-x:auto"><table class="small" style="width:100%"><thead><tr><th>Course</th><th>Version</th><th>Learners</th><th>Lessons</th><th>Cost</th><th>Per lesson (avg / 90%)</th><th>Per learner (typical / 90% / max)</th><th>Whole course, projected (avg / 90%)</th><th>Estimate</th><th>Ask share</th><th>At cap</th></tr></thead><tbody>
+      ${c.rows.map(r=>`<tr><td>${esc(r.name||r.tutor)}</td><td>${VER[r.version]||esc(r.version)}</td><td>${r.learners}</td><td>${r.lessons_started}</td><td>${$$(r.cost)}</td>
+        <td>${$4(r.per_lesson_avg)} / ${$4(r.per_lesson_p90)}</td><td>${$4(r.per_learner_median)} / ${$4(r.per_learner_p90)} / ${$4(r.per_learner_max)}</td>
+        <td>${r.version==="free"?"–":`${$$(r.projected_course)} / ${$$(r.projected_course_p90)}`}</td><td class="muted">${est[r.version]||""}</td>
+        <td>${Number(r.cost)>0&&r.ask_cost?Math.round(r.ask_cost/r.cost*100)+"%":"0%"}</td><td>${r.at_cap}</td></tr>`).join("")}</tbody></table></div>
+      <p class="small muted">Projected course = average cost per lesson × number of lessons. Team classes are costed one-to-one until the shared group room exists.</p>`
+    :`<p class="small muted">No AI use in this period.</p>`}
+    <h4>Check against the Anthropic bill</h4>
+    ${(c.invoices||[]).length?`<table class="small"><thead><tr><th>Month</th><th>Invoice</th><th>Logged here</th><th>Difference</th></tr></thead><tbody>${c.invoices.map(i=>{const d=Number(i.invoice)?(Number(i.logged)-Number(i.invoice))/Number(i.invoice)*100:0;
+      return `<tr><td>${esc(String(i.month).slice(0,7))}</td><td>${$$(i.invoice)}</td><td>${$$(i.logged)}</td><td>${Math.abs(d)>10?`<span class="tag bad">${d.toFixed(0)}% – check</span>`:`${d.toFixed(0)}%`}</td></tr>`}).join("")}</tbody></table>`
+      :`<p class="small muted">No invoice entered yet. Each month, type the total from the Anthropic invoice here; a difference over 10% needs checking.</p>`}
+    ${A.boss?`<form onsubmit="costInvoice(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:6px">
+      <div class="field" style="margin:0"><label for="ci-month">Month</label><input id="ci-month" type="month" required></div>
+      <div class="field" style="margin:0"><label for="ci-amount">Invoice total ($)</label><input id="ci-amount" type="number" min="0" step="0.01" required style="width:120px"></div>
+      <button class="btn sm">Save invoice</button></form>
+    <h4>Pilot group</h4><p class="small muted">Put a tester in a named group (for example <i>pilot-1</i>) to see that group's costs on its own. Leave the group empty to remove.</p>
+    <form onsubmit="costCohort(event)" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+      <div class="field" style="margin:0"><label for="cc-email">Tester email</label><input id="cc-email" type="email" required></div>
+      <div class="field" style="margin:0"><label for="cc-name">Group</label><input id="cc-name" placeholder="pilot-1" pattern="[a-z0-9-]{2,30}" style="width:120px"></div>
+      <button class="btn sm">Save</button></form>`:""}
   </div>`;
 }
 
