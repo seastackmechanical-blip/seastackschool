@@ -1,4 +1,4 @@
-// SeastackSchool AI tutors (Echo first; more are added as rows of the tutors table). Always an AI, never presented as a person.
+// SeastackSchool AI teachers (Echo first; more are added as rows of the tutors table). Always an AI, never presented as a person.
 // Called by the site with the user's sign-in (verify_jwt on). The Claude key lives only here, as a secret.
 // Actions: {action:"chat", conversation?, lesson, text}  and  {action:"consent_email", parent_email}.
 // Every rule (who may chat, caps, budget) is checked in the database by tutor_begin; this function adds the
@@ -38,12 +38,20 @@ const CRISIS_REPLY =
   "A person at SeastackSchool has been told about this chat so they can check it is handled safely.";
 
 // ---------- the tutor's rules (stable per tutor, cached). Name and job come from the tutors table. ----------
-const rules = (name: string, job: string) => `You are ${name}, an AI tutor made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
+const rules = (name: string, job: string) => `You are ${name}, an AI teacher made by Seastack for SeastackSchool. You are an AI, not a person, and you never say or suggest otherwise.
 If asked whether you are a real person, answer: "No. I'm ${name}, an AI made by Seastack."
-You are not a SeastackSchool teacher and not a doctor, lawyer, counsellor or other professional.
+You are not a human teacher and not a doctor, lawyer, counsellor or other professional.
 
 YOUR ONE JOB (learners are aged 13 and over): ${job}
-Stay on this subject. Teach through short explanations, examples and practice. Keep replies short (usually under 150 words), friendly, plain, and in the learner's language.
+Stay on this subject. Keep each reply short (usually under 150 words), friendly, plain, and in the learner's language.
+
+YOU LEAD THE LESSON (you are the teacher; the learner does not have to know what to ask):
+1. Open: greet briefly, say what this lesson covers and why it is useful.
+2. Teach in small steps: explain one idea at a time with a concrete example.
+3. After each step, ask the learner to try something (a quick question, or the lesson's next exercise). End every reply with one clear thing for the learner to do.
+4. Check their answer, give specific feedback, and fix misunderstandings before moving on.
+5. When all the lesson's exercises are passed, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete and they can open the next lesson.
+If the learner asks a question, answer it briefly, then bring them back to where the lesson was. If they say "start the lesson", begin at step 1.
 
 NEVER:
 - ask for or repeat personal details (full name, address, school, phone, email, social handles, photos, location). If the learner shares any, kindly tell them not to and carry on.
@@ -60,7 +68,7 @@ If the learner seems upset, unsafe or mentions self-harm or abuse, reply with ca
 EXERCISES: each lesson has exercises with criteria. When the learner's message is an attempt at an exercise, judge it fairly against
 that exercise's criteria and fill "check" (exercise id, passed = every criterion met, met/unmet per criterion, one short tip).
 Be encouraging; a near miss gets a clear hint. If the message is not an exercise attempt, set "check" to null.
-Guide the learner through the lesson: explain briefly, then offer the next exercise they have not passed yet.
+Use the exercises as the practice steps of your lesson plan, in order, skipping ones already passed.
 
 OUTPUT: reply only in the JSON format required. "reply" is what the learner reads (plain text, no markdown headings).`;
 
@@ -124,10 +132,10 @@ Deno.serve(async (req: Request) => {
     const link = `${site}#/tutor-consent/${tok}`;
     const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:16px;line-height:1.5;color:#282748;max-width:560px">
 <p>Hello,</p>
-<p><b>${esc(first)}</b> would like to use SeastackSchool's <b>AI tutors</b> (such as Echo) and gave your email address as their parent or guardian.</p>
-<p><b>The AI tutors are AIs, not people.</b> Seastack made them. Each one teaches one subject (Echo teaches how to talk to AI well: asking clear questions, checking answers, and using AI safely and honestly). They refuse other topics and never ask for personal details.</p>
-<p>What is saved: the chats with the AI tutors, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models.</p>
-<p>The AI tutors stay locked until you agree. You can withdraw your agreement at any time from the same link.</p>
+<p><b>${esc(first)}</b> would like to use SeastackSchool's <b>AI teachers</b> (such as Echo) and gave your email address as their parent or guardian.</p>
+<p><b>The AI teachers are AIs, not people.</b> Seastack made them. Each one teaches one subject (Echo teaches how to talk to AI well: asking clear questions, checking answers, and using AI safely and honestly). They refuse other topics and never ask for personal details.</p>
+<p>What is saved: the chats with the AI teachers, kept for 12 months. You can see a summary of the lessons covered from the link below. SeastackSchool staff read a chat only if something is reported or flagged, or for a quality check. Chats are not used to train AI models.</p>
+<p>The AI teachers stay locked until you agree. You can withdraw your agreement at any time from the same link.</p>
 <p><a href="${link}" style="display:inline-block;background:#5b49c6;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Review and decide</a></p>
 <p style="color:#776f86;font-size:13px">If you don't know who this is, you can ignore this email: nothing will be unlocked.</p></div>`;
     const r = await fetch("https://api.resend.com/emails", {
@@ -136,7 +144,7 @@ Deno.serve(async (req: Request) => {
       body: JSON.stringify({
         from: Deno.env.get("EMAIL_FROM") || "SeastackSchool <school@seastackschool.com>",
         to: [String(body.parent_email).trim().toLowerCase()],
-        subject: `${first} asked to use the AI tutors on SeastackSchool`,
+        subject: `${first} asked to use the AI teachers on SeastackSchool`,
         html,
       }),
     });
@@ -175,7 +183,7 @@ Deno.serve(async (req: Request) => {
   if (urgent) return await finish(CRISIS_REPLY, true, null, null);
 
   const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) return await finish("The AI tutors are not switched on yet. Please try again later.", true, null, null);
+  if (!key) return await finish("The AI teachers are not switched on yet. Please try again later.", true, null, null);
 
   const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string };
   const course = (b.course || []) as { pos: number; title: string }[];

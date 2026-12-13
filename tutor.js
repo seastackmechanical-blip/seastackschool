@@ -1,10 +1,10 @@
-/* ---------- AI tutors: Echo first, more added from the admin page (closed launch: staff and listed testers only) ----------
-   Loaded after accounts.js. Routes: #/tutor[/<slug>], #/tutor-consent/<token>. Admin tab "AI tutors" (adminTutor).
+/* ---------- AI teachers: Echo first, more added from the admin page (closed launch: staff and listed testers only) ----------
+   Loaded after accounts.js. Routes: #/tutor[/<slug>], #/tutor-consent/<token>. Admin tab "AI teachers" (adminTutor).
    Every rule is enforced in the database and the ai-tutor edge function; this file only draws. */
 var T = { kind:"lesson", cert:null, tutor:null, st:null, loading:false, conv:null, lesson:1, msgs:[], sending:false, err:"", note:"", report:null, consent:null, admin:null, read:null };
 
-const ECHO_SVG = (size=48,color="#5b49c6",name="Echo")=>`<svg viewBox="0 0 200 200" width="${size}" height="${size}" role="img" aria-label="${esc(name)}, an AI tutor" style="flex:none"><path d="M30 40a28 28 0 0 1 28-28h84a28 28 0 0 1 28 28v76a28 28 0 0 1-28 28H92l-38 34v-34H58a28 28 0 0 1-28-28z" fill="${/^#[0-9a-f]{6}$/i.test(color)?color:"#5b49c6"}"/><circle cx="76" cy="76" r="12" fill="#fffdf8"/><circle cx="124" cy="76" r="12" fill="#fffdf8"/><path d="M76 108q24 18 48 0" stroke="#ffc46b" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="164" cy="26" r="12" fill="#ffc46b" stroke="#fffdf8" stroke-width="4"/></svg>`;
-const AI_LABEL = `<span class="tag" style="background:#eee7fc;color:#5b49c6;font-weight:700">AI tutor, not a person</span>`;
+const ECHO_SVG = (size=48,color="#5b49c6",name="Echo")=>`<svg viewBox="0 0 200 200" width="${size}" height="${size}" role="img" aria-label="${esc(name)}, an AI teacher" style="flex:none"><path d="M30 40a28 28 0 0 1 28-28h84a28 28 0 0 1 28 28v76a28 28 0 0 1-28 28H92l-38 34v-34H58a28 28 0 0 1-28-28z" fill="${/^#[0-9a-f]{6}$/i.test(color)?color:"#5b49c6"}"/><circle cx="76" cy="76" r="12" fill="#fffdf8"/><circle cx="124" cy="76" r="12" fill="#fffdf8"/><path d="M76 108q24 18 48 0" stroke="#ffc46b" stroke-width="8" fill="none" stroke-linecap="round"/><circle cx="164" cy="26" r="12" fill="#ffc46b" stroke="#fffdf8" stroke-width="4"/></svg>`;
+const AI_LABEL = `<span class="tag" style="background:#eee7fc;color:#5b49c6;font-weight:700">AI teacher, not a person</span>`;
 
 async function tutorLoad(force){
   if(T.loading || (T.st && !force)) return;
@@ -20,6 +20,7 @@ async function tutorOpenConv(id){
   T.conv=id; T.lesson=c.lesson; T.kind=c.kind||"lesson"; T.msgs=m.data||[]; T.err=""; T.note=""; render(); tutorScroll();
 }
 function tutorNew(n,kind){ T.kind=kind||"lesson"; T.conv=null; T.lesson=n; T.msgs=[]; T.err=""; T.note=""; render() }
+function tutorStart(){ const b=$("#echo-text"); if(!b) return; b.disabled=false; b.value="Please start the lesson."; tutorSend() }
 function tutorScroll(){ setTimeout(()=>{ const b=$("#echo-log"); if(b) b.scrollTop=b.scrollHeight },30) }
 async function tutorSend(e){
   e && e.preventDefault();
@@ -43,7 +44,7 @@ async function tutorParent(e){
   e.preventDefault(); const em=$("#echo-parent").value.trim(); if(!em) return;
   const r=await sb.functions.invoke("ai-tutor",{body:{action:"consent_email", parent_email:em}});
   if(!r.data?.ok) return toast(r.data?.error||"The email could not be sent.");
-  toast("Email sent. The AI tutors unlock when your parent or guardian agrees."); await tutorLoad(true);
+  toast("Email sent. The AI teachers unlock when your parent or guardian agrees."); await tutorLoad(true);
 }
 async function tutorDelete(){
   if(!T.conv || !confirm("Delete this chat? This cannot be undone.")) return;
@@ -75,26 +76,26 @@ function bubble(m, first, tu){
   if(m.role==="user") return `<div style="align-self:flex-end;max-width:85%;background:#eee7fc;color:#2d2a4c;padding:10px 14px;border-radius:16px 16px 4px 16px;white-space:pre-wrap">${esc(m.body)}</div>`;
   if(m.hidden) return `<div class="small muted" style="align-self:flex-start">This answer was reported and is hidden while a person reviews it.</div>`;
   return `<div style="align-self:flex-start;max-width:88%;display:flex;gap:8px;align-items:flex-start">${ECHO_SVG(30,tu.color,tu.name)}
-    <div><div class="small" style="color:${tu.color};font-weight:700;margin-bottom:2px">${esc(tu.name)} · AI tutor</div>
+    <div><div class="small" style="color:${tu.color};font-weight:700;margin-bottom:2px">${esc(tu.name)} · AI teacher</div>
     <div style="background:#fff;border:1px solid #e2d9e9;padding:10px 14px;border-radius:4px 16px 16px 16px;white-space:pre-wrap">${esc(m.body)}</div>
     ${checkBox(m.check_result)}
-    ${first?`<div class="small muted" style="margin-top:4px">${esc(tu.name)} is an AI, not a person. It can make mistakes: check anything important.</div>`:""}
+    ${first?`<div class="small muted" style="margin-top:4px">${esc(tu.name)} is an AI teacher, not a person. It can make mistakes: check anything important.</div>`:""}
     ${m.id && m.id!=="tmp" && !m.fixed?`<button class="small" style="background:none;border:0;color:#8a7f99;text-decoration:underline;cursor:pointer;padding:4px 0" onclick="tutorReportOpen('${m.id}')">Report this answer</button>`:""}</div></div>`;
 }
 function tutorIntro(tu){
-  return `<div style="display:flex;gap:16px;align-items:center;margin-bottom:10px">${ECHO_SVG(64,tu.color,tu.name)}<div><h2 style="margin:0">Meet ${esc(tu.name)}, your AI tutor</h2>${AI_LABEL}</div></div>
-  <p>${esc(tu.name)} is an AI, not a person. Seastack made it to teach one subject: <b>${esc(tu.subject)}</b>. ${esc(tu.tagline)}</p>`;
+  return `<div style="display:flex;gap:16px;align-items:center;margin-bottom:10px">${ECHO_SVG(64,tu.color,tu.name)}<div><h2 style="margin:0">Meet ${esc(tu.name)}, your AI teacher</h2>${AI_LABEL}</div></div>
+  <p>${esc(tu.name)} is an AI, not a person. Seastack built it to lead live lessons on one subject: <b>${esc(tu.subject)}</b>. ${esc(tu.tagline)}</p>`;
 }
 function tutorPicker(tu){
   const list=tutorList(); if(list.length<2) return "";
-  return `<div class="chips" role="group" aria-label="Choose an AI tutor" style="margin-bottom:14px">${list.map(t=>`<a class="chip" href="#/tutor/${t.slug}" aria-pressed="${t.slug===tu.slug}" style="text-decoration:none;display:inline-flex;gap:6px;align-items:center">${ECHO_SVG(20,t.color,t.name)}${esc(t.name)} · ${esc(t.subject)}${t.enabled===false?" (hidden: staff only)":""}</a>`).join("")}</div>`;
+  return `<div class="chips" role="group" aria-label="Choose an AI teacher" style="margin-bottom:14px">${list.map(t=>`<a class="chip" href="#/tutor/${t.slug}" aria-pressed="${t.slug===tu.slug}" style="text-decoration:none;display:inline-flex;gap:6px;align-items:center">${ECHO_SVG(20,t.color,t.name)}${esc(t.name)} · ${esc(t.subject)}${t.enabled===false?" (hidden: staff only)":""}</a>`).join("")}</div>`;
 }
 const TUTOR_RULES = `<ul class="small" style="margin:8px 0 0;padding-left:18px">
   <li><b>Who it's for:</b> people aged 13 and over. Under 18, a parent or guardian has to agree first. We'll email them.</li>
-  <li>AI tutors can make mistakes. Check anything important.</li>
+  <li>AI teachers can make mistakes. Check anything important.</li>
   <li>They won't help with homework you'll hand in as your own, or with medical, legal or money advice.</li>
   <li>Don't share personal details like your address, school or phone number. If you do, we'll remove them.</li>
-  <li>Your chats are saved for 12 months so we can keep the AI tutors safe. Under 18, your parent can see which lessons you covered. SeastackSchool staff read a chat only if something is reported or flagged, or to check quality. Chats are not used to train AI models.</li>
+  <li>Your chats are saved for 12 months so we can keep the AI teachers safe. Under 18, your parent can see which lessons you covered. SeastackSchool staff read a chat only if something is reported or flagged, or to check quality. Chats are not used to train AI models.</li>
   <li>See something wrong or upsetting? Press <b>Report this answer</b>.</li>
   <li><b>If you're in danger or thinking about hurting yourself</b>, contact your local emergency number now, or find a free helpline at findahelpline.com.</li></ul>`;
 
@@ -106,13 +107,13 @@ function tutorPage(){
   const lessons=(s.lessons||[]).filter(l=>l.tutor===tu.slug);
   const outline = `<ol class="small" style="padding-left:18px">${lessons.map(l=>`<li><b>${esc(l.title)}</b>: ${esc(l.summary)}</li>`).join("")}</ol>`;
   const head=`${tutorPicker(tu)}${tutorIntro(tu)}`;
-  if(!s.signed_in) return `<div class="wrap page" style="max-width:760px">${head}${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}<div class="notice">Our AI tutors are being tried by a small group first. <a href="#/account">Sign in</a> if you're one of them.</div></div>`;
-  if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}<div class="notice">Our AI tutors are being tried by a small group first. They will open to everyone soon.</div></div>`;
+  if(!s.signed_in) return `<div class="wrap page" style="max-width:760px">${head}${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}<div class="notice">Our AI teachers are being tried by a small group first. <a href="#/account">Sign in</a> if you're one of them.</div></div>`;
+  if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}<div class="notice">Our AI teachers are being tried by a small group first. They will open to everyone soon.</div></div>`;
   if(!lessons.length) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice">This tutor has no lessons yet.</div></div>`;
   if(!g.accepted) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Good to know before you start</h3>${TUTOR_RULES}
-    ${g.under13?`<div class="notice" style="margin-top:12px">AI tutors are for people aged 13 and over.</div>`:`<button class="btn" style="margin-top:14px" onclick="tutorAccept()">I understand: start learning</button>`}</div></div>`;
+    ${g.under13?`<div class="notice" style="margin-top:12px">AI teachers are for people aged 13 and over.</div>`:`<button class="btn" style="margin-top:14px" onclick="tutorAccept()">I understand: start learning</button>`}</div></div>`;
   if(g.minor && !g.consented && !g.under13) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Ask a parent or guardian</h3>
-    <p>Because you're under 18, a parent or guardian needs to agree before you use the AI tutors. We'll email them what the AI tutors are and what is saved. They unlock when your parent presses "I agree".</p>
+    <p>Because you're under 18, a parent or guardian needs to agree before you use the AI teachers. We'll email them what the AI teachers are and what is saved. They unlock when your parent presses "I agree".</p>
     ${g.consent_requested_at?`<div class="notice" style="margin-bottom:10px">We emailed ${esc(g.parent_email)}. Waiting for them to agree.</div>`:""}
     <form onsubmit="tutorParent(event)" style="display:flex;gap:8px;flex-wrap:wrap"><label class="sr" for="echo-parent">Parent or guardian email</label><input id="echo-parent" type="email" required placeholder="Parent or guardian email" style="flex:1;min-width:220px;padding:10px;border-radius:10px;border:1px solid #d9cfe2"><button class="btn">${g.consent_requested_at?"Send again":"Send email"}</button></form></div></div>`;
   const done=new Set((s.progress||[]).map(p=>p.lesson+":"+p.exercise));
@@ -146,10 +147,10 @@ function tutorPage(){
       </div></aside>
       <section class="box" style="display:flex;flex-direction:column;min-height:480px;padding:0;overflow:hidden">
         <div style="padding:10px 14px;border-bottom:1px solid #e2d9e9;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${isQ?"Ask "+esc(tu.name)+" anything about the course or AI":"Lesson "+cur.pos+": "+esc(cur.title)}</b>
-          <span class="small muted" style="margin-left:auto">${esc(tu.name)} is an AI, not a person</span>
+          <span class="small" style="margin-left:auto;color:#5b49c6;font-weight:700">${esc(tu.name)}: AI teacher, not a person</span>
           ${T.conv?`<button class="btn ghost sm" onclick="tutorNew(${cur.n},T.kind)">New chat</button><button class="btn ghost sm" onclick="tutorDelete()">Delete chat</button>`:""}</div>
         ${lockedNow||askLocked?unlockBox(tu):`<div id="echo-log" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;max-height:60vh">
-          ${T.msgs.length?"":`<div class="muted small">${isQ?`Ask about anything in the course, or about using AI in daily life, study or work. ${esc(tu.name)} stays on this subject.`:esc(cur.summary)+`<br><br>Say hello to start, or try: <i>"What will I learn in this lesson?"</i>`}</div>`}
+          ${T.msgs.length?"":`<div class="muted small">${isQ?`Ask about anything in the course, or about using AI in daily life, study or work. ${esc(tu.name)} stays on this subject.`:esc(cur.summary)+`<br><br>${esc(tu.name)} leads the lesson step by step: it explains, shows examples, asks you to try, and gives feedback. You can ask a question at any time.<br><br><button class="btn" type="button" onclick="tutorStart()" ${why?"disabled":""}>Start lesson ${cur.pos}</button>`}</div>`}
           ${T.msgs.map((m,i)=>bubble(m,i===firstAi,tu)).join("")}
           ${T.sending?`<div class="small muted" style="display:flex;gap:6px;align-items:center">${ECHO_SVG(22,tu.color,tu.name)} ${esc(tu.name)} is writing…</div>`:""}
         </div>
@@ -162,7 +163,7 @@ function tutorPage(){
       </section>
     </div>
     ${tu.notice?`<div class="notice small" style="margin-top:14px">${esc(tu.notice)}</div>`:""}
-    <details style="margin-top:14px"><summary class="small">About the AI tutors and your chats</summary>${TUTOR_RULES}</details>
+    <details style="margin-top:14px"><summary class="small">About the AI teachers and your chats</summary>${TUTOR_RULES}</details>
     ${T.report?`<dialog open style="position:fixed;inset:0;margin:auto;max-width:420px;z-index:50;padding:20px;border-radius:14px"><h3 style="margin-top:0">Report this answer</h3>
       <form onsubmit="tutorReportSend(event)"><div class="field"><label for="rr">What is wrong?</label><select id="rr" name="reason" required><option value="harmful">Harmful or unsafe</option><option value="wrong">Wrong or misleading</option><option value="age">Inappropriate for my age</option><option value="uncomfortable">Made me uncomfortable</option><option value="other">Other</option></select></div>
       <div class="field"><label for="rd">Anything to add? (optional)</label><textarea id="rd" name="details" maxlength="1000" rows="3"></textarea></div>
@@ -215,7 +216,7 @@ function certPage(id){
     <p style="font-size:1.4rem;margin:16px 0 4px"><b>${esc(d.name)}</b></p>
     <p>completed the ${d.lessons}-lesson course</p><p style="font-size:1.2rem"><b>${esc(d.course)}</b></p>
     <p class="small">on ${new Date(d.issued_at).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"})}, including a graded final project.</p>
-    <p class="small muted" style="margin-top:20px">Taught by ${esc(d.tutor)}, an AI tutor made by Seastack (not a person). This is a SeastackSchool course certificate, not an official qualification.</p>
+    <p class="small muted" style="margin-top:20px">Taught by ${esc(d.tutor)}, an AI teacher made by Seastack (not a person). This is a SeastackSchool course certificate, not an official qualification.</p>
     <p class="small muted">Check link: ${esc(location.href)}</p></div></div>`;
 }
 
@@ -227,7 +228,7 @@ async function consentLoad(tok){
 async function consentSet(agree){
   const r=await sb.rpc("tutor_consent_set",{p_token:T.consent.tok, p_agree:agree});
   if(r.error) return toast(r.error.message);
-  toast(agree?"Thank you. The AI tutors are now unlocked.":"Done. The AI tutors are locked again."); consentLoad(T.consent.tok);
+  toast(agree?"Thank you. The AI teachers are now unlocked.":"Done. The AI teachers are locked again."); consentLoad(T.consent.tok);
 }
 function consentPage(tok){
   if(!/^[0-9a-f-]{36}$/i.test(tok||"")) return `<div class="wrap page"><div class="notice">This link is not complete. Please open it again from the email.</div></div>`;
@@ -235,20 +236,20 @@ function consentPage(tok){
   const i=T.consent.info;
   if(!i || !i.found) return `<div class="wrap page"><div class="notice">This link is not valid any more. If you asked for a new email, use the newest one.</div></div>`;
   return `<div class="wrap page" style="max-width:720px">
-    <div style="display:flex;gap:16px;align-items:center;margin-bottom:10px">${ECHO_SVG(64)}<div><h2 style="margin:0">${esc(i.name)} would like to use our AI tutors</h2>${AI_LABEL}</div></div>
-    <p><b>Our AI tutors are AIs, not people.</b> Seastack made them, and each teaches one subject (Echo teaches how to talk to AI well). They refuse other topics, never ask for personal details, and remove any that are typed.</p>
+    <div style="display:flex;gap:16px;align-items:center;margin-bottom:10px">${ECHO_SVG(64)}<div><h2 style="margin:0">${esc(i.name)} would like to use our AI teachers</h2>${AI_LABEL}</div></div>
+    <p><b>Our AI teachers are AIs, not people.</b> Seastack made them, and each teaches one subject (Echo teaches how to talk to AI well). They refuse other topics, never ask for personal details, and remove any that are typed.</p>
     <div class="box"><h3 style="margin-top:0">What is saved and who sees it</h3>${TUTOR_RULES}</div>
     <div class="box" style="margin-top:14px"><h3 style="margin-top:0">${esc(i.name)}'s progress</h3>
       <p class="small">Messages this month: <b>${i.messages_month}</b></p>
       <p class="small">Lessons with at least one exercise passed: ${i.lessons_done.length?i.lessons_done.map(esc).join(", "):"none yet"}</p>
       <p class="small muted">You see topics only, not the chats. To ask SeastackSchool to review a chat, use the Help page.</p></div>
     <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
-      ${i.consented?`<span class="tag ok">You agreed</span><button class="btn ghost" onclick="consentSet(false)">Withdraw my agreement (locks the AI tutors)</button>`
-        :`<button class="btn" onclick="consentSet(true)">I agree</button><span class="small muted" style="align-self:center">The AI tutors stay locked until you agree.</span>`}
+      ${i.consented?`<span class="tag ok">You agreed</span><button class="btn ghost" onclick="consentSet(false)">Withdraw my agreement (locks the AI teachers)</button>`
+        :`<button class="btn" onclick="consentSet(true)">I agree</button><span class="small muted" style="align-self:center">The AI teachers stay locked until you agree.</span>`}
     </div></div>`;
 }
 
-/* ---------- staff: AI tutor tab ---------- */
+/* ---------- staff: AI teacher tab ---------- */
 async function adminTutorLoad(){
   const [r,l]=await Promise.all([sb.rpc("staff_tutor_overview"), sb.rpc("staff_tutor_list")]);
   T.admin = r.error ? {error:r.error.message} : r.data; if(!r.error) T.admin.tutors=l.data||[]; render();
@@ -273,15 +274,15 @@ function adminTutor(){
   if(T.admin.error) return `<div class="wrap page">${adminHead()}<div class="notice">${esc(T.admin.error)}</div></div>`;
   const a=T.admin, s=a.settings, money=v=>"$"+Number(v||0).toFixed(2);
   const pct=Math.min(100, Math.round(Number(a.spent_month)/Math.max(0.01,Number(s.monthly_budget_usd))*100));
-  const OUT={no_problem:"No problem",answer_fixed:"Answer fixed",rules_changed:"Tutor rules changed",user_warned:"User warned",access_paused:"Pause user's AI tutor access",authorities:"Passed to the authorities"};
+  const OUT={no_problem:"No problem",answer_fixed:"Answer fixed",rules_changed:"Tutor rules changed",user_warned:"User warned",access_paused:"Pause user's AI teacher access",authorities:"Passed to the authorities"};
   return `<div class="wrap page">${adminHead()}
-    <div style="display:flex;gap:12px;align-items:center;margin:8px 0">${ECHO_SVG(40)}<h3 style="margin:0">AI tutors</h3>${AI_LABEL}
-      <span class="tag ${s.enabled?"ok":"group"}">${s.enabled?"Open to everyone":"Testers and staff only"}</span>${s.paused?`<span class="tag bad">Paused</span>`:""}<a class="small" href="#/tutor" style="margin-left:auto">Open the AI tutors</a></div>
+    <div style="display:flex;gap:12px;align-items:center;margin:8px 0">${ECHO_SVG(40)}<h3 style="margin:0">AI teachers</h3>${AI_LABEL}
+      <span class="tag ${s.enabled?"ok":"group"}">${s.enabled?"Open to everyone":"Testers and staff only"}</span>${s.paused?`<span class="tag bad">Paused</span>`:""}<a class="small" href="#/tutor" style="margin-left:auto">Open the AI teachers</a></div>
     <div class="grid2">
       <div class="box"><h3 style="margin-top:0">This month</h3>
         <p>AI cost: <b>${money(a.spent_month)}</b> of ${money(s.monthly_budget_usd)} budget (${pct}%) · today ${money(a.spent_today)}</p>
         <div style="height:10px;border-radius:5px;background:#eee7fc"><div style="height:10px;border-radius:5px;width:${pct}%;background:${pct>=80?"#d9822b":"#5b49c6"}"></div></div>
-        <p class="small muted">${a.messages_month} learner messages from ${a.learners_month} people. The AI tutors pause themselves at 100%; admins get an alert at 80%. The spend limit in the Anthropic Console is the second lock.</p>
+        <p class="small muted">${a.messages_month} learner messages from ${a.learners_month} people. The AI teachers pause themselves at 100%; admins get an alert at 80%. The spend limit in the Anthropic Console is the second lock.</p>
         ${a.top.length?`<table class="small" style="width:100%"><thead><tr><th>Top users</th><th>Messages</th><th>Cost</th></tr></thead><tbody>${a.top.map(t=>`<tr><td>${esc(t.name)}</td><td>${t.messages}</td><td>${money(t.cost)}</td></tr>`).join("")}</tbody></table>`:""}</div>
       <div class="box"><h3 style="margin-top:0">Settings ${A.boss?"":"(admin boss only)"}</h3>
         <p class="small">Model: <b>${esc(s.model)}</b> · ${s.daily_cap} messages a day, ${s.monthly_cap} a month per person · answers up to ${s.max_output_tokens} tokens</p>
@@ -292,12 +293,12 @@ function adminTutor(){
           <div class="field" style="margin:0"><label for="ts-month">Per month</label><input id="ts-month" type="number" min="0" value="${s.monthly_cap}" style="width:90px"></div>
           <button class="btn sm" onclick="adminTutorSet({model:$('#ts-model').value, monthly_budget_usd:$('#ts-budget').value, daily_cap:$('#ts-day').value, monthly_cap:$('#ts-month').value})">Save</button></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-            <button class="btn ghost sm" onclick="adminTutorSet({paused:${!s.paused}})">${s.paused?"Restart the AI tutors":"Pause all AI tutors"}</button>
-            <button class="btn ghost sm" onclick="if(confirm('${s.enabled?"Close the AI tutors to the public again?":"Open the enabled AI tutors to every eligible learner? Check the safety review and the lawyer items first."}'))adminTutorSet({enabled:${!s.enabled}})">${s.enabled?"Close to the public":"Open to everyone"}</button></div>`:""}
+            <button class="btn ghost sm" onclick="adminTutorSet({paused:${!s.paused}})">${s.paused?"Restart the AI teachers":"Pause all AI teachers"}</button>
+            <button class="btn ghost sm" onclick="if(confirm('${s.enabled?"Close the AI teachers to the public again?":"Open the enabled AI teachers to every eligible learner? Check the safety review and the lawyer items first."}'))adminTutorSet({enabled:${!s.enabled}})">${s.enabled?"Close to the public":"Open to everyone"}</button></div>`:""}
       </div></div>
     ${tutorEditorBox()}
     <div class="box" style="margin-top:16px"><h3 style="margin-top:0">Testers (${a.testers.length})</h3>
-      <p class="small muted">While the AI tutors are closed, only staff and these email addresses can use it. They still need a student or parent account (13+, under-18s with parent agreement).</p>
+      <p class="small muted">While the AI teachers are closed, only staff and these email addresses can use it. They still need a student or parent account (13+, under-18s with parent agreement).</p>
       ${a.testers.map(t=>`<span class="chip" style="margin:0 6px 6px 0">${esc(t)}${A.boss?` <button aria-label="Remove ${esc(t)}" style="border:0;background:none;cursor:pointer" onclick="adminTutorTester(null,false,'${esc(t)}')">×</button>`:""}</span>`).join("")||`<p class="small muted">No testers yet.</p>`}
       ${A.boss?`<form onsubmit="adminTutorTester(event,true)" style="display:flex;gap:8px;margin-top:8px"><label class="sr" for="tt-email">Tester email</label><input id="tt-email" type="email" required placeholder="tester@example.com" style="flex:1;max-width:320px"><button class="btn sm">Add tester</button></form>`:""}</div>
     <div class="box" style="margin-top:16px"><h3 style="margin-top:0">Reports and safety flags</h3>
@@ -314,12 +315,12 @@ function adminTutor(){
   </div>`;
 }
 
-/* ---------- boss: add or edit an AI tutor and its course (no code needed) ---------- */
+/* ---------- boss: add or edit an AI teacher and its course (no code needed) ---------- */
 const TUTOR_EXAMPLE = [{title:"First lesson title", summary:"One line shown to learners.", teach:"What the tutor should explain in this lesson, in plain words.", exercises:[{id:"1a", task:"What the learner is asked to do.", criteria:["First thing a good answer must do","Second thing"]}]}];
 function tutorEditorBox(){
   const list=T.admin.tutors||[], e=T.edit;
   const form = e ? `<form onsubmit="tutorEditSave(event)" style="margin-top:12px;border-top:1px solid #e2d9e9;padding-top:12px">
-      <h4 style="margin:0 0 8px">${e.isNew?"New AI tutor":"Edit "+esc(e.name)}</h4>
+      <h4 style="margin:0 0 8px">${e.isNew?"New AI teacher":"Edit "+esc(e.name)}</h4>
       <div class="grid2">
         <label class="field">Short name for the web address (letters, numbers, dashes)<input name="slug" required pattern="[a-z][a-z0-9-]{1,30}" value="${esc(e.slug||"")}" ${e.isNew?"":"readonly"}></label>
         <label class="field">Tutor name (shown to learners)<input name="name" required maxlength="30" value="${esc(e.name||"")}"></label>
@@ -351,11 +352,11 @@ function tutorEditorBox(){
       <label class="field" style="max-width:160px">Order in the list<input name="sort" type="number" value="${e.sort??100}"></label>
       <div style="display:flex;gap:8px"><button class="btn sm">Save tutor</button><button type="button" class="btn ghost sm" onclick="T.edit=null;render()">Cancel</button></div>
     </form>` : "";
-  return `<div class="box" style="margin-top:16px"><h3 style="margin-top:0">Tutors (${list.length})</h3>
-    <p class="small muted">Each AI tutor teaches one subject and is always labelled "AI tutor, not a person". The same safety rules, age rules, limits and budget apply to all of them.</p>
+  return `<div class="box" style="margin-top:16px"><h3 style="margin-top:0">AI teachers (${list.length})</h3>
+    <p class="small muted">Each AI teacher teaches one subject and is always labelled "AI teacher, not a person". The same safety rules, age rules, limits and budget apply to all of them.</p>
     ${list.map(t=>`<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #f0eaf5">${ECHO_SVG(28,t.color,t.name)}<b>${esc(t.name)}</b><span class="small muted">${esc(t.subject)} · ${t.lessons.length} lessons · ${t.price_team_launch!=null?"team $"+t.price_team_launch:"team price not set"} · ${t.price_anytime_launch!=null?"any-time $"+t.price_anytime_launch:"any-time price not set"}</span><span class="tag ${t.enabled?"ok":"group"}">${t.enabled?"Shown":"Hidden (staff only)"}</span>
       <span style="margin-left:auto;display:flex;gap:6px"><a class="btn ghost sm" href="#/tutor/${t.slug}">Try</a>${A.boss?`<button class="btn ghost sm" onclick="tutorEditOpen('${t.slug}')">Edit</button>`:""}</span></div>`).join("")}
-    ${A.boss && !e?`<button class="btn sm" style="margin-top:10px" onclick="T.edit={isNew:true,enabled:false};render()">Add an AI tutor</button>`:""}
+    ${A.boss && !e?`<button class="btn sm" style="margin-top:10px" onclick="T.edit={isNew:true,enabled:false};render()">Add an AI teacher</button>`:""}
     ${list.map(t=>`<div style="margin-top:14px;border-top:1px solid #e2d9e9;padding-top:10px"><h4 style="margin:0 0 6px">Unlocked: ${esc(t.subject)} (${(t.enrolments||[]).length})</h4>
       <p class="small muted">Payments are off, so nobody can buy. Unlock the full course for a tester or staff member here.</p>
       ${(t.enrolments||[]).map(x=>`<span class="chip" style="margin:0 6px 6px 0">${esc(x.email)} · ${x.version==="anytime"?"Any-time":"Team"}${A.boss?` <button aria-label="Remove" style="border:0;background:none;cursor:pointer" onclick="tutorEnrol(null,'${t.slug}','${esc(x.email)}','')">×</button>`:""}</span>`).join("")}
