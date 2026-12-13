@@ -60,9 +60,9 @@ async function tutorParent(e){
   toast("Email sent. The AI teachers unlock when your parent or guardian agrees."); await tutorLoad(true);
 }
 async function tutorDelete(){
-  if(!T.conv || !confirm("Delete this chat? This cannot be undone.")) return;
+  if(!T.conv || !confirm("Remove this chat from your list? SeastackSchool keeps a copy of every chat as a record (see the Privacy page), so staff can still see it.")) return;
   const r=await sb.rpc("tutor_delete_conversation",{p_id:T.conv}); if(r.error) return toast(r.error.message);
-  T.conv=null; T.msgs=[]; toast("Chat deleted"); await tutorLoad(true);
+  T.conv=null; T.msgs=[]; toast("Chat removed from your list"); await tutorLoad(true);
 }
 function tutorReportOpen(id){ T.report=id; render() }
 async function tutorReportSend(e){
@@ -161,7 +161,7 @@ function tutorPage(){
       <section class="box" style="display:flex;flex-direction:column;min-height:480px;padding:0;overflow:hidden">
         <div style="padding:10px 14px;border-bottom:1px solid #e2d9e9;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${isQ?"Ask "+esc(tu.name)+" anything about the course or AI":"Lesson "+cur.pos+": "+esc(cur.title)}</b>
           <span class="small" style="margin-left:auto;color:#5b49c6;font-weight:700">${esc(tu.name)}: AI teacher, not a person</span>
-          ${T.conv?`<button class="btn ghost sm" onclick="tutorNew(${cur.n},T.kind)">New chat</button><button class="btn ghost sm" onclick="tutorDelete()">Delete chat</button>`:""}</div>
+          ${T.conv?`<button class="btn ghost sm" onclick="tutorNew(${cur.n},T.kind)">New chat</button><button class="btn ghost sm" onclick="tutorDelete()">Remove chat</button>`:""}</div>
         ${lockedNow||askLocked?unlockBox(tu):`<div id="echo-log" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;max-height:60vh">
           ${T.msgs.length?"":`<div class="muted small">${isQ?`Ask about anything in the course, or about using AI in daily life, study or work. ${esc(tu.name)} stays on this subject.`:esc(cur.summary)+`<br><br>${esc(tu.name)} leads the lesson step by step: it explains, shows examples, asks you to try, and gives feedback. You can ask a question at any time.<br><br><button class="btn" type="button" onclick="tutorStart()" ${why?"disabled":""}>Start lesson ${cur.pos}</button>`}</div>`}
           ${T.msgs.map((m,i)=>bubble(m,i===firstAi,tu)).join("")}
