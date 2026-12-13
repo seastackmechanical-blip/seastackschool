@@ -475,6 +475,9 @@ function tutorSpeak(btn,id){
   const m=(T.msgs||[]).find(x=>String(x.id)===String(id)); if(!m) return;
   const u=new SpeechSynthesisUtterance(String(m.body||"").replace(/s+/g," "));
   u.lang=document.documentElement.lang||"en"; u.rate=0.95;
+  // prefer a voice that runs on the device itself, so the text stays on the device
+  const lg=u.lang.slice(0,2), vs=ss.getVoices(), local=vs.find(v=>v.localService&&v.lang.startsWith(lg))||vs.find(v=>v.localService);
+  if(local) u.voice=local;
   u.onend=u.onerror=()=>{ if(T.speaking===id){ T.speaking=null; btn.textContent="🔊 Read out" } };
   T.speaking=id; btn.textContent="■ Stop"; ss.speak(u);
 }
@@ -485,6 +488,10 @@ function tutorListen(){
   const R=window.SpeechRecognition||window.webkitSpeechRecognition, box=document.getElementById("echo-text"), b=document.getElementById("echo-mic");
   if(!R||!box) return;
   if(T.rec){ T.rec.stop(); return }
+  if(!localStorage.getItem("echoMicOk")){
+    if(!confirm("Voice typing uses your browser's speech service (for example Google in Chrome) to turn your voice into text. SeastackSchool does not record your voice: only the text you choose to send is saved. The microphone listens only after you press the button.\n\nTurn on voice typing?")) return;
+    localStorage.setItem("echoMicOk","1");
+  }
   const r=new R(); r.lang=navigator.language||"en-GB"; r.interimResults=true; r.continuous=false;
   const start=box.value?box.value.replace(/s*$/," "):"";
   r.onresult=e=>{ let t=""; for(const x of e.results) t+=x[0].transcript; box.value=(start+t).slice(0,box.maxLength>0?box.maxLength:2000) };
