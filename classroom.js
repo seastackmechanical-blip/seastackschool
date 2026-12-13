@@ -155,7 +155,14 @@ async function scSend(text,key){
 }
 function scChat(e){ e.preventDefault(); const b=$("#echo-text"), k=b.dataset.k, v=b.value; if(!v.trim()) return; scKeep(k,""); scSend(v,k) }
 function scAnswer(id){ const k=SC.key+":"+id, v=scDraft(k); if(!v.trim()) return toast("Write your answer first"); scSend(`Exercise ${id}. My answer:\n${v}`,k) }
-const scBlocked = () => SC.st.state.blocked||"";
+// at a message limit, an enrolled student can still finish the lesson they started (the database decides which lessons)
+const scFinish = () => !!SC.st.state.blocked&&((SC.lim||{}).finish||[]).includes(T.lesson);
+const scBlocked = () => scFinish()?"":SC.st.state.blocked||"";
+function scLimit(){
+  if(scFinish()) return "You have reached your message limit for now. You can still finish this lesson.";
+  const j=SC.lim; if(!j||scBlocked()) return ""; const n=Math.min(j.day_left,j.month_left);
+  return n<=10?`You have ${n} message${n===1?"":"s"} left ${j.month_left<j.day_left?"this month":"today"}. Your work is saved.`:"";
+}
 
 /* ---------- what the learner's own work shows ---------- */
 const scMarked = () => T.msgs.filter(m=>m.check_result&&m.check_result.exercise&&!m.hidden);
@@ -270,7 +277,7 @@ function scClassroom(slug,pos){
   if(scLocked(c,l)) return `<div class="sc room">${bar}<main class="desk one"><section class="board"><div class="canvas" style="align-items:flex-start">${scFace(c.teacher,96)}<h2>Lesson ${l.pos} is part of the full course</h2><p class="big sub">Lesson 1 is free. Enrolment for the full course is not open yet, and nothing is charged.</p><div class="row"><a class="b" href="#/classroom/${c.slug}/1">Open lesson 1</a>${back}</div></div></section></main></div>`;
   // a drawing is drawn once; a redraw of the same board stays still
   const now=[SC.key,SC.step,SC.bm].join(), still=calm||SC.drawn===now; SC.drawn=now;
-  const word=T.err||scBlocked()||T.note, alert=word?`<p class="note" role="alert">${esc(word)}</p>`:"";
+  const word=T.err||scBlocked()||T.note||scLimit(), alert=word?`<p class="note" role="alert">${esc(word)}</p>`:"";
   return `<div class="sc room ${still?"still":""} ${calm?"calm":""}">${bar}<main class="desk">
     ${phone&&v!=="board"?"":`<section class="board" aria-label="Teaching board"><nav class="five" aria-label="Lesson steps">${SC_STEPS.map((x,i)=>`<button type="button" ${i===SC.step?'aria-current="step"':""} onclick="scStep(${i})">${x}</button>`).join("")}</nav>
       ${phone?scTeach(c):""}<div class="canvas">${scBoard(c,l,d)}</div>${phone?"":scTeach(c)}${alert}${scCtl(c)}</section>`}

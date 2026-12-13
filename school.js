@@ -47,7 +47,7 @@ const scParts = a => { let i=-1; return `<div class="parts">${(a||[]).map(([t,l]
 async function scLoad(force){
   if(SC.loading || (SC.st && !force)) return;
   SC.loading=true;
-  const r=await sb.rpc("school_state");
+  const [r,lim]=await Promise.all([sb.rpc("school_state"),sb.rpc("tutor_limits")]); SC.lim=lim.data||null;
   SC.loading=false; SC.failed=!!r.error;
   SC.st = r.data || {state:{signed_in:false,lessons:[],tutors:[]},programs:[],teachers:[],courses:{},steps:{}};
   T.st = SC.st.state; T.reopened = true;
