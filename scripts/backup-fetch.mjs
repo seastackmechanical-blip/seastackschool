@@ -9,7 +9,7 @@ try{
   const r=await fetch(URL_,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({at,sig}),signal:AbortSignal.timeout(120000)});
   if(!r.ok) throw Error("the school answered "+r.status+" "+(await r.text()).slice(0,120));
   const buf=Buffer.from(await r.arrayBuffer()), d=open(buf,key(path.join(HOME,"keys/open.dpapi")));
-  const t=Object.entries(d.tables), rows=t.reduce((n,x)=>n+x[1].count,0); if(t.some(([,x])=>x.rows.length!==x.count)||!d.tables["auth.users"]?.count||d.ddl.length<100) throw Error("the copy is not complete");
+  const t=Object.entries(d.tables), rows=t.reduce((n,x)=>n+x[1].count,0); if(t.some(([,x])=>JSON.parse(x.rows).length!==x.count)||!d.tables["auth.users"]?.count||d.ddl.length<100) throw Error("the copy is not complete");
   const name=`school-${new Date(at).toISOString().slice(0,10)}.ssb`, tmp=path.join(dir,name+".part"); fs.writeFileSync(tmp,buf); fs.renameSync(tmp,path.join(dir,name));
   // which copies to keep: the newest of each day, week and month
   const all=fs.readdirSync(dir).filter(f=>/^school-\d{4}-\d\d-\d\d\.ssb$/.test(f)).sort().reverse(), keep=new Set(), pick=(n,f)=>{ const seen=new Set(); for(const x of all){ const k=f(new Date(x.slice(7,17)+"T00:00Z")); if(!seen.has(k)&&seen.size<n){ seen.add(k); keep.add(x) } } };
