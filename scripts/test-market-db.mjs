@@ -116,6 +116,13 @@ ok("a backup request works once",(await one("select backup_once('k1')"))===true&
 await q("delete from room_notes where learner_id=$1",[id("adult")]);
 // account deletion takes the room with it
 await q("delete from learners where id=$1",[id("mum")]); ok("deleted family: room gone",(await one("select (select count(*) from room_work)+(select count(*) from room_notes)+(select count(*) from room_goals)"))==0);
+// the voice counter
+if(!(await one("select to_regclass('public.voice_usage') is not null"))){ var before6=await defs(); await db.exec(fs.readFileSync(S+"migrations/20261230_voice_quota.sql","utf8")) }
+ok("voice: letters are counted",(await one("select voice_take(400)"))===true&&(await one("select chars from voice_usage"))===400); ok("voice: too long is refused",(await one("select voice_take(1501)"))===false);
+for(let i=0;i<14;i++) await one("select voice_take(10)"); ok("voice: the 16th request in a minute is refused",(await one("select voice_take(10)"))===false); await q("update voice_usage set minute=now()-interval '2 minutes'"); ok("voice: a minute later it works again",(await one("select voice_take(10)"))===true);
+await q("update voice_usage set chars=449995, minute_calls=0"); ok("voice: stops before the free amount ends",(await one("select voice_take(10)"))===false&&(await one("select voice_take(5)"))===true);
+await q("set role authenticated"); ok("voice: nobody signed in can use the counter",/permission denied/.test((await tryq("select voice_take(5)")).e)&&/permission denied/.test((await tryq("select * from voice_usage")).e)); await q("reset role");
+if(before6){ await db.exec(fs.readFileSync(S+"rollback/20261230_voice_quota.sql","utf8")); ok("undo of the voice counter: every function as before",before6===await defs()) }
 // several managers for one school
 await as("head"); const mc1=await one("select school_manager_invite()"); ok("the school gets a code",/^[0-9A-F]{12}$/.test(mc1),mc1); await as("teach"); ok("a teacher cannot invite",(await tryq("select school_manager_invite()")).e);
 await as("other"); ok("a wrong code is refused",/not valid/.test((await tryq("select school_manager_join('AAAAAAAAAAAA')")).e)); ok("before joining: no office",(await one("select school_office()"))===null); x=await one("select school_manager_join($1)",[mc1.toLowerCase().replace(/(.{4})/g,"$1 ")]); ok("joining with the code, typed with spaces and small letters",x&&x.school,x);
