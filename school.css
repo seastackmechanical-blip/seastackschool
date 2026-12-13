@@ -146,3 +146,4 @@ body.sc-on{background:#fff}
 /* live teaching (live.js) */
 .sc .lv-wait{opacity:.16;transition:opacity .6s} .sc .lv-now{outline:4px solid var(--amber);outline-offset:6px;border-radius:12px;transition:outline-color .3s} 
 .sc .teach .lv-words>span{display:inline;font-size:inherit;color:inherit} .sc .teach .lv-words>span.on{background:var(--amber);color:var(--midnight);border-radius:5px} .sc .lv-talk .mouth{animation:sc-talk .22s infinite alternate} .sc .teach .bub label.f{color:#fff} .sc .teach .bub input{max-width:100%}
+.sc .board:has(.lv-words) .teach{padding-top:16px}
