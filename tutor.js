@@ -434,5 +434,27 @@ async function tutorEditSave(ev){
   T.edit=null; T.st=null; toast("Tutor saved"); adminTutorLoad();
 }
 
+/* ---------- Seastack AI School page (HIDDEN: no links, noindex; owner approved copy 13 Dec) ---------- */
+function aiSchoolNoindex(on){ let m=document.querySelector('meta[name="robots"][data-ai-school]'); if(on&&!m){ m=document.createElement("meta"); m.name="robots"; m.content="noindex, nofollow"; m.dataset.aiSchool="1"; document.head.appendChild(m) } if(!on&&m) m.remove() }
+window.addEventListener("hashchange",()=>aiSchoolNoindex(routeName()==="ai-school"));
+function aiSchoolPage(){
+  aiSchoolNoindex(true);
+  return `<div class="wrap page" style="max-width:760px">
+    <div style="display:flex;gap:16px;align-items:center;margin-bottom:6px">${ECHO_SVG(64)}<div><h1 style="margin:0">Seastack AI School</h1><p style="margin:4px 0 0;font-size:1.1rem">Learn AI. Build your skills. Create your future.</p></div></div>
+    <p>Seastack AI School is SeastackSchool's own school for learning artificial intelligence. It is owned and run by SeastackSchool.</p>
+    <div class="box"><p style="margin:0"><b>Your teachers are AI.</b> Every lesson is led by an AI teacher, for example Echo, who teaches AI Foundations. Our AI teachers are not people. A human team at SeastackSchool writes and reviews the courses, checks quality and answers when you need a person.</p></div>
+    <h2>How you learn</h2>
+    <ul>
+      <li>Lessons led by an AI teacher, with explanations, examples and exercises.</li>
+      <li>A final project in each course, checked against clear criteria.</li>
+      <li>A certificate of completion from Seastack AI School. It shows you finished the course. It is not a degree, diploma or accredited qualification.</li>
+    </ul>
+    <div class="box"><p style="margin:0"><b>First course: Learn to talk to AI</b> (AI Foundations, 7 weeks, 20 lessons). First lesson free.</p></div>
+    <p><b>Who can join</b>: ages 13+. Ages 13–17 need a parent's OK. Under 13 cannot use the AI teachers.</p>
+    <p><b>Safety and privacy</b>: Report a problem: <a href="#/help">Help</a>.</p>
+    <p class="small muted">Seastack AI School is part of SeastackSchool, which also lists independent teachers and schools. <a href="#/classes">Find a teacher</a></p>
+  </div>`;
+}
+
 // tutor.js loads after accounts.js has drawn the first page
-if(["tutor","tutor-consent","certificate"].includes(routeName()) || A.adminTab==="tutor") render();
+if(["tutor","tutor-consent","certificate","ai-school"].includes(routeName()) || A.adminTab==="tutor") render();
