@@ -57,6 +57,9 @@ Deno.serve(async (req) => {
     const r = await fetch(`${url}/auth/v1/verify`, { method: "POST", headers: { apikey: anon, "Content-Type": "application/json" }, body: JSON.stringify({ type: "magiclink", token_hash: link.properties.hashed_token }) });
     const s = await r.json().catch(() => null);
     if (!r.ok || !s?.access_token) return json({ ok: false, error: "The test sign-in was refused." }, 500);
+    // ends after 60 minutes and cannot be renewed; earlier sessions of this account end now. If that cannot be set, no session is given.
+    const { data: set, error: limit } = await db.rpc("test_session_begin", { p_user: t.user_id });
+    if (limit || set !== 1) { await fetch(`${url}/auth/v1/logout?scope=global`, { method: "POST", headers: { apikey: anon, Authorization: `Bearer ${s.access_token}` } }); return json({ ok: false, error: "The time limit of the test sign-in could not be set." }, 500); }
     await audit("test_account_signin", t.user_id, t.label, "Boss signed in as an internal test account");
     return json({ ok: true, kind: t.kind, label: t.label, session: { access_token: s.access_token, refresh_token: s.refresh_token } });
   }
