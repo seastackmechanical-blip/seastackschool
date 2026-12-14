@@ -131,7 +131,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-14x";
+const ENGINE = "2026-12-14y";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -318,7 +318,7 @@ CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 ${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
 ${doing}Exercises (id, task, criteria):
-${exercises.map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
+${exercises.filter((e) => !e.extra || Number(body.step) === 4 || text.startsWith(`Exercise ${e.id}.`)).map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`);
 
   // history from the database (oldest first); the newest entry is the message just saved
