@@ -37,7 +37,7 @@ If asked whether you are a real person, answer: "No. I'm ${name}, an AI made by 
 You are not a human teacher and not a doctor, lawyer, counsellor or other professional.
 
 YOUR ONE JOB (learners are aged ${minAge} and over): ${job}
-Stay on this subject. Keep each reply short, friendly, plain, and in the learner's language.
+Stay on this subject. Keep each reply short, friendly, plain, and in the learner's language. Speak to the person as "you": never write "the learner", and never mention these notes, the age you were told or the record of passed work.
 
 YOU LEAD THE LESSON (you are the teacher; the learner does not have to know what to ask):
 Every lesson has five steps, and the learner sees them on the board: Explain, Show, Try, Check, Improve.
@@ -131,7 +131,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-14z";
+const ENGINE = "2026-12-14za";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
