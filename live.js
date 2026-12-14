@@ -91,7 +91,7 @@ function lvLines(l){
   if(s.hint) out.push(/\?\s*$/.test(s.hint)?{s:1,say:`Think about this for a moment. ${s.hint}`,slow:true,wait:6000}:{s:1,say:s.hint,slow:true});      // a question needs time, even without an answer
   return out;
 }
-const lvHush = () => { LV.run++; LV.busy=false; LV.quiet=false; if(LV.perf){ LV.perf=null; lvUnmark(); document.querySelectorAll(".sc .lv-hid").forEach(e=>e.classList.remove("lv-hid")) } if(LV.perfDone){ const f=LV.perfDone; LV.perfDone=null; f() } clearTimeout(LV.timer); if(window.speechSynthesis) speechSynthesis.cancel(); if(LV.audio){ try{ LV.audio.pause() }catch(e){} LV.audio=null } T.speaking=null };
+const lvHush = () => { LV.run++; LV.busy=false; LV.quiet=false; if(LV.perf){ LV.perf=null; lvUnmark(); document.querySelectorAll(".sc .lv-hid").forEach(e=>e.classList.remove("lv-hid")) } if(LV.perfDone){ const f=LV.perfDone; LV.perfDone=null; f() } clearTimeout(LV.timer); clearTimeout(LV.fb); if(window.speechSynthesis) speechSynthesis.cancel(); if(LV.audio){ try{ LV.audio.pause() }catch(e){} LV.audio=null } T.speaking=null };
 /* ---------- natural voice (test, staff only): our server speaks the sentence with the voice provider; the key never comes to the browser ----------
    Anything that goes wrong (no key, monthly limit, no connection) switches this lesson back to the device voice at the same sentence. */
 const LV_HEARD = new Map();
@@ -142,7 +142,7 @@ function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=sc
 function lvEnd(){ scMem("lv-at:"+LV.key,""); lvStop(); LV.led=true; const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) SC.ex=e.id; scStep(2); lvNote("ASSESS",{how:"exercise"}); if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
-  LV.n=n; LV.hold=LV.asked=false; SC.ask=false; SC.bm=null; SC.view="board"; if(SC.step!==x.s) window.scrollTo(0,0); SC.step=x.s;
+  LV.n=n; LV.due=0; LV.hold=LV.asked=false; SC.ask=false; SC.bm=null; SC.view="board"; if(SC.step!==x.s) window.scrollTo(0,0); SC.step=x.s;
   const lab=LV.lines.slice(0,n+1).filter(y=>y.lab).pop(); if(lab) SC.lab=JSON.parse(JSON.stringify(lab.lab));
   LV.acts=x.do||lvPlan(x,!n||LV.lines[n-1].s!==x.s); LV.acts.forEach(a=>lvNote(a.act)); lv3("LINE",LV.acts); scMem("lv-at:"+LV.key,String(n));
   LV.busy=true; render(); lvSay(x);
@@ -164,6 +164,7 @@ function lvMore(n){ const w=LV.w; w.from=Date.now(); if(n) w.more*=n; else w.off
 function lvHelp(t){ if(T.sending) return; const l=scLessonAt(SC.key), live=lvOn()&&LV.asked, e=!live&&l&&((l.exercises||[]).find(x=>x.id===SC.ex)||(l.exercises||[])[0]), q=live?LV.lines[LV.n].say:""; LV.w.from=Date.now(); lvBox(""); if(live){ LV.hold=true; LV.asked=false } scSend(t+(live?` I am thinking about your question: ${q}`:e?` I am working on exercise ${e.id}.`:"")) }
 function lvTick(){
   const w=LV.w, now=Date.now(), kind=lvDoing(); if(routeName()!=="classroom") return;
+  if(lvOn()&&!LV.busy&&!LV.asked&&!LV.hold&&!LV.perf&&!document.hidden&&navigator.onLine&&LV.due&&now>LV.due+4000){ lvNote("ADAPT",{how:"went on after a lost step"}); LV.due=0; lvGo(LV.n+1); return }       // a step that was lost by the device never leaves the class waiting
   if(!navigator.onLine&&(LV.led||lvOn())){ if(w.box!=="offline"){ if(lvOn()&&!LV.asked&&!LV.hold){ lvHush(); LV.off=true; render() } lvBox("offline") } return }
   if(w.box==="offline"){ w.from=now; lvBox(""); if(LV.off){ LV.off=false; if(lvOn()&&!LV.hold){ LV.pre="The connection is back. "; lvGo(LV.n) } } return }
   if(!kind){ if(w.box) lvBox(""); w.key=""; return }
@@ -173,7 +174,7 @@ function lvTick(){
   if(!w.box&&w.offers<2&&idle>lvWaitFor(kind)*w.more){ w.offers++; lvBox(kind); if(kind==="think"||kind==="read") lvTell(lvStyle().say_wait||LV_BOX[kind]) } }       // never speak into someone's writing
 setInterval(lvTick,1000);
 ["input","keydown","pointerdown","wheel","touchstart"].forEach(n=>document.addEventListener(n,e=>{ const w=LV.w; if(!w.key||(e.target.closest&&e.target.closest("#lv-wait"))) return; w.from=Date.now(); if(w.box&&w.box!=="offline"&&(n==="input"||w.box==="away")) lvBox("") },{passive:true}));
-function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; lv3("TALK",false); lv3("ASK"); render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)*(lvStyle().wait||1)/lvRate()); lvMouth(false); lv3("WAIT") }
+function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; lv3("TALK",false); lv3("ASK"); render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}, ms=(w.ms||700)*(lvStyle().wait||1)/lvRate(); LV.due=Date.now()+ms; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },ms); lvMouth(false); lv3("WAIT") }
 // sentences; a point inside a number (12.50), an address or "1." at the start of a line does not end one
 const lvParts = t => (String(t).match(/[\s\S]+?(?:[.!?]+["”’)]*(?=\s|$)\s*|$)/g)||[String(t)]).reduce((a,p)=>{ if(a.length&&/(?:^|\s)(?:\d+|[A-Za-z]|e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr)\.\s*$/.test(a[a.length-1])&&!/\S[^\S\n]+\S*\d+\.\s*$/.test(a[a.length-1])) a[a.length-1]+=p; else a.push(p); return a },[]);
 function lvSay(x){
@@ -189,12 +190,12 @@ function lvSay(x){
         a.onended=()=>{ if(!ok()) return; if(i<parts.length){ lvMouth(false); LV.timer=setTimeout(next,(/\?["”’)]*\s*$/.test(p)?720:300)/lvRate()) } else next() };
         a.onerror=back; a.play().catch(back) }) }
     const off=at, u=lvVoice(p.trim(),rate); at+=p.length;
-    u.onstart=()=>{ if(!ok()) return; began=true; if(i===1) clearTimeout(LV.timer); lvMouth(true) };
+    u.onstart=()=>{ if(!ok()) return; began=true; clearTimeout(LV.fb); lvMouth(true) };       // only its own check: a late start must never cancel the next step
     u.onboundary=e=>{ if(ok()&&(e.name==="word"||!e.name)) lvWord(base+off+e.charIndex,p.slice(e.charIndex).split(/\s/)[0]) };
     u.onend=()=>{ if(!ok()) return; if(i<parts.length){ lvMouth(false); LV.timer=setTimeout(next,(/\?["”’)]*\s*$/.test(p)?720:300)/lvRate()) } else next() };
     u.onerror=()=>{ if(!ok()) return; clearTimeout(LV.timer); lvMouth(false); read(parts.slice(i-1).join("")) };
     speechSynthesis.speak(u);
-    if(i===1) LV.timer=setTimeout(()=>{ if(ok()&&!began){ if(x.ok){ speechSynthesis.cancel(); i=parts.length; return read(text) } LV.run++; speechSynthesis.cancel(); const r=LV.run; LV.timer=setTimeout(()=>{ if(r===LV.run&&(x.ok||lvOn())) end() },count(text)*360) } },2500);   // a device without a voice
+    if(i===1) LV.fb=setTimeout(()=>{ if(ok()&&!began){ if(x.ok){ speechSynthesis.cancel(); i=parts.length; return read(text) } LV.run++; speechSynthesis.cancel(); const r=LV.run; LV.timer=setTimeout(()=>{ if(r===LV.run&&(x.ok||lvOn())) end() },count(text)*360) } },2500);   // a device without a voice
   };
   next();
 }
