@@ -24,6 +24,8 @@ Deno.serve(async (req) => {
   const { data: boss } = await db.from("admins").select("user_id").eq("user_id", who.user.id).eq("role", "boss").maybeSingle();
   if (!boss) return json({ ok: false, error: "Only the admin boss can use the test accounts." }, 403);
   let body: { action?: string; kind?: string } = {}; try { body = await req.json(); } catch { /* empty */ }
+  const { data: sw } = await db.from("test_switch").select("is_on").eq("id", 1).maybeSingle();
+  if (!sw?.is_on) return json({ ok: false, error: "The test accounts are switched off." }, 403);
   const audit = (action: string, id: string, label: string, reason: string) => db.from("staff_audit").insert({ actor: who.user!.id, actor_role: "boss", actor_email: who.user!.email ?? "", action, target_kind: "test_account", target_id: id, target_label: label, reason });
   if (body.action === "ensure") {
     const made: string[] = [], problems: string[] = [];

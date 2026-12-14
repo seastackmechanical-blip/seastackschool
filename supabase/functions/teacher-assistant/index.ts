@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
   const key = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "").trim();
   if (!key) return json({ ok: false, error: "The assistant is not set up yet." });
   const db = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const { data: go, error: e1 } = await db.rpc("assistant_begin", { p_uid: who.user.id, p_kind: kind });
+  const { data: go, error: e1 } = await db.rpc("assistant_begin", { p_uid: who.user.id, p_kind: kind, p_size: /^[a-z_]{2,20}$/.test(String(b.size ?? "")) ? b.size : "standard" });
   if (e1 || !go) return json({ ok: false, error: "The assistant could not start. Try again in a minute." });
   if (go.blocked) return json({ ok: false, error: go.blocked });
 
@@ -73,17 +73,20 @@ What the student should learn: ${goal}
 <teacher_notes>
 ${notes.replace(/<\/?teacher_notes>/gi, " ") || "(none)"}
 </teacher_notes>`;
+  const done = (tin: number, tout: number, state: string) => db.rpc("assistant_done", { p_id: go.id, p_in: tin, p_out: tout, p_state: state });
   try {
-    const client = new Anthropic({ apiKey: key });
+    const client = new Anthropic({ apiKey: key, maxRetries: 1 });
     const res = await client.messages.create({
       model: go.model, max_tokens: go.max_tokens,
       system: [{ type: "text", text: RULES + "\n\n" + KINDS[kind] }],
       output_config: { effort: "low" },        // a draft needs little thinking; without this the thinking uses up the room for the text
       messages: [{ role: "user", content: ask }],
     } as Anthropic.MessageCreateParamsNonStreaming);
-    await db.rpc("assistant_done", { p_id: go.id, p_in: res.usage?.input_tokens ?? 0, p_out: res.usage?.output_tokens ?? 0 });
     const t = res.content.find((c) => c.type === "text");
     let text = (t && t.type === "text" ? t.text : "").trim();
+    // refused, empty and cut-short drafts are not counted against the teacher; their cost still counts for the budget
+    const bad = res.stop_reason === "refusal" || !text || /^NOT SUITABLE:/i.test(text);
+    await done(res.usage?.input_tokens ?? 0, res.usage?.output_tokens ?? 0, bad ? "refused" : res.stop_reason === "max_tokens" ? "cut" : "ok");
     if (res.stop_reason === "refusal" || !text) return json({ ok: false, error: "The assistant could not write this. Change the request and try again." });
     if (/^NOT SUITABLE:/i.test(text)) return json({ ok: false, error: "The assistant did not write this: " + text.replace(/^NOT SUITABLE:\s*/i, "").slice(0, 200) });
     let title = subject;
@@ -92,6 +95,7 @@ ${notes.replace(/<\/?teacher_notes>/gi, " ") || "(none)"}
     text = text.slice(0, 60000);        // signs such as < and > are kept (code, maths); the page shows all of this as plain text, never as HTML
     return json({ ok: true, title, body: text, cut: res.stop_reason === "max_tokens" });
   } catch (_e) {
+    await done(0, 0, "failed");
     console.error("teacher-assistant: the model could not be reached");
     return json({ ok: false, error: "The assistant could not be reached just now. Try again in a minute." });
   }

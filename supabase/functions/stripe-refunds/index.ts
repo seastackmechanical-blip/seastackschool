@@ -21,6 +21,9 @@ Deno.serve(async (req: Request) => {
   const key = Deno.env.get("STRIPE_SECRET_KEY");
   if (!key) return json({ ok: false, reason: "payments_not_configured" });
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  // its own switch: payments and payouts can be off while refunds go on. Off = refunds wait as "refund_due", nothing is lost
+  const { data: set } = await db.from("payment_settings").select("refunds_enabled").eq("id", 1).maybeSingle();
+  if (set?.refunds_enabled === false) return json({ ok: true, refunded: 0, failed: 0, waiting: true });
   const { data: due } = await db.from("payments").select("id, stripe_payment_intent").eq("status", "refund_due").not("stripe_payment_intent", "is", null).order("created_at").limit(25);
   let refunded = 0, failed = 0;
   for (const p of due ?? []) {
