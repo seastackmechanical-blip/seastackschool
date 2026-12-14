@@ -75,8 +75,9 @@ ${notes.replace(/<\/?teacher_notes>/gi, " ") || "(none)"}
     const res = await client.messages.create({
       model: go.model, max_tokens: go.max_tokens,
       system: [{ type: "text", text: RULES + "\n\n" + KINDS[kind] }],
+      output_config: { effort: "low" },        // a draft needs little thinking; without this the thinking uses up the room for the text
       messages: [{ role: "user", content: ask }],
-    });
+    } as Anthropic.MessageCreateParamsNonStreaming);
     await db.rpc("assistant_done", { p_id: go.id, p_in: res.usage?.input_tokens ?? 0, p_out: res.usage?.output_tokens ?? 0 });
     const t = res.content.find((c) => c.type === "text");
     let text = (t && t.type === "text" ? t.text : "").trim();

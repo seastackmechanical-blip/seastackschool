@@ -9,7 +9,7 @@ create table public.assistant_settings (
   enabled boolean not null default true,
   model text not null default 'claude-sonnet-5-5',
   price_in numeric not null default 2, price_out numeric not null default 10,        -- US dollars for a million tokens, for the estimate
-  max_output_tokens integer not null default 2500 check (max_output_tokens between 500 and 8000),
+  max_output_tokens integer not null default 6000 check (max_output_tokens between 500 and 8000),
   daily_per_teacher integer not null default 20 check (daily_per_teacher between 0 and 500),
   monthly_budget_usd numeric not null default 5 check (monthly_budget_usd between 0 and 1000));
 insert into public.assistant_settings default values;
