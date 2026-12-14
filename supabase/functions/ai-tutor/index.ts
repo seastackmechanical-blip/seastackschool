@@ -10,7 +10,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
-import { isUrgent, redact, unsafeReply } from "./filters.js";
+import { isUrgent, redact, unsafeBoard, unsafeReply } from "./filters.js";
 import { EXAM_RULES, examClean, examEmpty, examMessage, examSchema } from "./exam.js";
 import { BOARD_RULES, BOARD_SCHEMA, cleanBoard, cleanCheck } from "./board.js";
 
@@ -131,7 +131,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-14s";
+const ENGINE = "2026-12-14t";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -226,7 +226,7 @@ Deno.serve(async (req: Request) => {
       if (!x || !y) return;
       if (x.odd || y.odd) odd = true;
       if (x.concern || y.concern) concern = true;
-      const { error } = await db.rpc("exam_mark_save", { p_uid: uid, p_answer: a.id, p_first: x.met, p_second: y.met, p_comment: x.comment, p_check: { engine: ENGINE }, p_model: e.model, p_in: u.in, p_out: u.out, p_cache_read: u.read, p_cache_write: u.write });
+      const { error } = await db.rpc("exam_mark_save", { p_uid: uid, p_answer: a.id, p_first: x.met, p_second: y.met, p_comment: unsafeReply(x.comment) ? "" : x.comment, p_check: { engine: ENGINE }, p_model: e.model, p_in: u.in, p_out: u.out, p_cache_read: u.read, p_cache_write: u.write });
       if (error) console.error("mark not saved", error.message);
     };
     const queue = [...(e.answers as Answer[])];
@@ -290,6 +290,8 @@ Deno.serve(async (req: Request) => {
     if (!x || !y) return await finish("I couldn't mark that just now. Please send it again in a minute.", true, null, b.model, usage);
     if (x.concern || y.concern) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
     const met = x.met.map((m, i) => m && y.met[i]), passed = met.every(Boolean);   // a point counts only when both markings agree
+    if (unsafeReply(x.comment)) x.comment = "";
+    if (unsafeReply(y.comment)) y.comment = "";
     return await finish(passed ? `You used the skill in a new situation. That is what understanding looks like. ${x.comment}`.trim()
       : `${(x.met.every(Boolean) ? y : x).comment || "Something is still missing."} Let's practise together first. Then you get a different situation.`, false,
       { exercise: "challenge", challenge: scene.id, task: scene.task, passed, criteria: scene.criteria.map((name, i) => ({ name, met: met[i], quote: "" })), tip: "" }, b.model, usage, undefined, 4);
@@ -350,7 +352,12 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     if (unsafe) return await finish(SAFE_REPLY, true, null, res.model, res.usage);       // the forbidden words are not shown; a person reads the chat
     const lessonChat = b.kind !== "question";
     const check = lessonChat ? cleanCheck(parsed.check, exercises, text.replace(/^Exercise \w+\. My answer:\n/, "")) : null;
-    const board = check ? null : cleanBoard(parsed.board);
+    let board = check ? null : cleanBoard(parsed.board);
+    // the same lock for the board and the marking tip: they are taken out, the lesson goes on, a person reads the chat
+    const badBoard = unsafeBoard(board), badTip = !!check && unsafeReply(check.tip);
+    if (badBoard) board = null;
+    if (badTip) check.tip = "";
+    if (badBoard || badTip) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
     if (parsed.board && !check && !board) console.error("board dropped", JSON.stringify(parsed.board).slice(0, 400));
     return await finish(reply, false, check, res.model, res.usage, board, lessonChat ? parsed.step : undefined, parsed.learner);
   } catch (e) {

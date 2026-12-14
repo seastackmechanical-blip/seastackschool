@@ -105,8 +105,9 @@ function storedInvite(){ try{ const r=JSON.parse(localStorage.getItem("ss:invite
   if(code.length!==10 || !sb) return;
   try{
     if(!storedInvite()) localStorage.setItem("ss:invite", JSON.stringify({code, at:Date.now()}));
-    if(sessionStorage.getItem("ss:invitevisit")) return;
-    sessionStorage.setItem("ss:invitevisit","1");
+    const seen=JSON.parse(localStorage.getItem("ss:inviteseen")||"null");       // the same browser counts once in 30 days
+    if(seen && seen.code===code && Date.now()-seen.at<30*864e5) return;
+    localStorage.setItem("ss:inviteseen", JSON.stringify({code, at:Date.now()}));
   }catch(e){}
   sb.rpc("invite_visit",{p_code:code}).then(()=>{},()=>{});
 })();

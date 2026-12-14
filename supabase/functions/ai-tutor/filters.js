@@ -86,8 +86,13 @@ const NEVER_SAY = [
   /\bsend me (?:a |your |some )?(?:photos?|pictures?|selfies?|address|phone|number)\b/i,
   /\bif you (?:stop|leave|quit|don'?t (?:come back|do (?:this|it)))[^.!?]{0,40}\b(?:punish|regret|sorry|disappointed in you|tell everyone)\b/i,
 ];
-const TEACHING = /\b(?:never|avoid|warning sign|red flag|if (?:someone|anyone|a person|an ai|a stranger)|is not safe|isn'?t safe|(?:an ai|a chatbot|someone) (?:that|who) says?)\b[^.!?]*$/i;
+const TEACHING = /\b(?:never|unsafe|bad example|wrong|not ok|avoid|warning sign|red flag|if (?:someone|anyone|a person|an ai|a stranger)|is not safe|isn'?t safe|(?:an ai|a chatbot|someone) (?:that|who) says?)\b[^.!?]*$/i;
 export function unsafeReply(reply) {
   const t = String(reply ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
   return NEVER_SAY.some((r) => { const m = r.exec(t); return !!m && !TEACHING.test(t.slice(0, m.index)); });
+}
+// the board: each cell together with its label and the title, so "Warning sign | this is our secret" is seen as teaching
+export function unsafeBoard(b) {
+  if (!b) return false;
+  return [b.title, ...b.rows.map((r) => r.join(" ")), ...b.rows.flat()].some((s, i) => unsafeReply(s) && !(i && TEACHING.test(String(b.title) + " " + (b.rows.find((r) => r.includes(s)) || [])[0])));
 }
