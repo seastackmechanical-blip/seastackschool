@@ -198,7 +198,7 @@ function scExercise(l,list,d,s,label){
     ${fix?`<p class="tip"><b>Work on one thing:</b> ${esc(fix.name)}. Leave the rest as it is.</p>`:""}
     <label class="f">Your answer<textarea rows="4" maxlength="1800" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
     ${s.helper==="request"?`<div><div class="tiles">${SC_REQ.map(([n,f])=>{const on=f(v);return `<div data-req class="${on?"on":""}"><b>${n}</b><span>${on?"Seen":"Not yet"}</span></div>`}).join("")}</div><p class="sub sm">A quick hint while you type. Your teacher makes the real check.</p></div>`
-      :`<div><b>A good answer</b><ul class="need">${e.criteria.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`}
+      :`${!was&&label!=="Check my answer"?"":`<details><summary><b>What a good answer needs</b></summary><ul class="need">${e.criteria.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`}`}
     <div class="row"><button type="button" class="b" onclick="scAnswer('${esc(e.id)}')" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":label}</button><span class="sub sm" data-saved>${scSaved()}</span></div>`;
 }
 // after a hard start, a new situation shows whether the skill really moved across. The examiner marks it, not the teacher who helped.

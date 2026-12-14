@@ -80,10 +80,15 @@ function lvLines(l){
   const s=(SC.st.steps||{})[l.n]||{}; if(Array.isArray(s.live)&&s.live.length) return s.live;
   const out=[{s:0,say:`${s.goal?`Today you will learn to ${s.goal}`:`Today we look at this: ${l.title}.`} Stop me whenever you like.`}], h=s.show||{}, end=t=>/[.!?"”]$/.test(t.trim())?t:t+".";
   scSplit(s.explain||l.summary).forEach(t=>out.push({s:0,say:t,see:t}));
-  if(s.lab) out.push({s:1,say:"Here is something to try with your own hands. Change one thing at a time, and watch what happens."});
+  // the teacher works with the tool first, one change at a time, and only then asks
+  if(s.lab){ const L=s.lab;
+    if(L.type==="sheet") L.choices.forEach((c,i)=>out.push({s:1,lab:{n:i},see:c.formula,say:`${i?"Now look at this formula.":"Watch the table while I try the first formula."} The result is ${c.result}. ${c.note||""}`,wait:1800}));
+    else if(L.type==="code") L.colours.forEach((c,i)=>out.push({s:1,lab:{col:i},say:i?`I change one word in the code to ${c}. Now the heading on the page is ${c}.`:`In the code there is the word ${c}, and the heading on the page is ${c}.`,wait:1800}));
+    if(L.type==="sheet"||L.type==="code") out.push({s:1,say:L.type==="sheet"?"These formulas use the same table and give different results. Why? Tell me in your own words.":"What did I change, and what happened on the page? Tell me in your own words.",ask:true});
+    else out.push({s:1,say:"Here is something to try with your own hands. Change one thing at a time, and watch what happens."}) }
   else if(h.left){ if(h.intro) out.push({s:1,say:h.intro,see:h.intro}); out.push({s:1,say:`Look at the first one. ${end(h.left.text)}`,see:h.left.text},{s:1,say:`Now this one. ${end(h.right.text)}`,see:h.right.text},{s:1,say:"What is the difference between the two? Tell me in your own words.",ask:true}) }
   else { scSplit(h.text).concat(scSplit(h.after)).forEach(t=>out.push({s:1,say:t,see:t})); out.push({s:1,say:"Before you try alone: what would you do first? Tell me in one sentence.",ask:true}) }
-  if(s.hint) out.push({s:1,say:s.hint,slow:true});
+  if(s.hint) out.push(/\?\s*$/.test(s.hint)?{s:1,say:`Think about this for a moment. ${s.hint}`,slow:true,wait:6000}:{s:1,say:s.hint,slow:true});      // a question needs time, even without an answer
   return out;
 }
 const lvHush = () => { LV.run++; LV.busy=false; LV.quiet=false; if(LV.perf){ LV.perf=null; lvUnmark(); document.querySelectorAll(".sc .lv-hid").forEach(e=>e.classList.remove("lv-hid")) } if(LV.perfDone){ const f=LV.perfDone; LV.perfDone=null; f() } clearTimeout(LV.timer); if(window.speechSynthesis) speechSynthesis.cancel(); if(LV.audio){ try{ LV.audio.pause() }catch(e){} LV.audio=null } T.speaking=null };
