@@ -174,7 +174,7 @@ function lvShow(){
 }
 function lvPoint(box,b){
   const o=box.getBoundingClientRect(), r=b.getBoundingClientRect(), to={x:Math.max(0,r.left-o.left-14),y:r.top-o.top+Math.min(r.height/2,26)}, from=LV.hand&&LV.hand.k===LV.key+":"+SC.step?LV.hand:{x:o.width-30,y:-10};
-  lv3("POINT",{x:r.left+Math.min(r.width/2,160),y:r.top+Math.min(r.height/2,26)});
+  Promise.resolve().then(()=>{ const q=b.getBoundingClientRect(); lv3("POINT",{x:q.left+Math.min(q.width/2,160),y:q.top+Math.min(q.height/2,26)}) });      // after lv3Place has put the figure back on the page, or the pointing is lost
   let h=box.querySelector(".lv-hand"); if(!h){ h=document.createElement("span"); h.className="lv-hand"; h.setAttribute("aria-hidden","true"); h.innerHTML='<svg viewBox="0 0 40 40" width="34" height="34"><path d="M4 20h22M18 10l10 10-10 10" fill="none" stroke="#17123a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h22M18 10l10 10-10 10" fill="none" stroke="#ffc76a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>'; box.appendChild(h) }
   h.style.transform=`translate(${from.x-30}px,${from.y-17}px)`; LV.hand={x:to.x,y:to.y,k:LV.key+":"+SC.step};
   if(scMem("still")) h.style.transition="none"; requestAnimationFrame(()=>requestAnimationFrame(()=>{ h.style.transform=`translate(${to.x-30}px,${to.y-17}px)` }));
