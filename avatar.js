@@ -33,7 +33,7 @@ const VOWEL = { a: "aa", e: "ee", i: "ih", o: "oh", u: "ou", y: "ih" }, MOUTHS =
 const A = { ready: false, stats: {}, onfail: null };
 let calm = false, broken = 0, turn = 0, cpu = 0, cpuN = 0;                     // calm: no walking, no swaying; broken: pictures in a row that failed
 let R, scene, cam, vrm, cv, clock, raf = 0, pose = "idle", base = "idle", until = 0, talking = false, lastWord = 0, queue = [], qAt = 0, level = 0, frame = 0, slow = 0, fpsN = 0, fpsT = 0;
-let maxX = 99, lean = 0, px = 0, goX = 0, homeX = 0, step = 0, facing = 0, stage = false, energy = 1;           // walking, and how lively this teacher is
+let offAt = 0, again = false, maxX = 99, lean = 0, px = 0, goX = 0, homeX = 0, step = 0, facing = 0, stage = false, energy = 1;           // walking, and how lively this teacher is
 let smile = 0, view = "upper", aim = { arm: "left", ang: -60 * D }, headY = 1.4, t = 0, blink = 2, nodAt = -9;
 const mouth = {}, face = {}, eye = new THREE.Object3D(), eyeTo = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
 
@@ -91,8 +91,11 @@ A.act = (name, m) => {
   if (name === "TALK") { talking = !!m; if (!m) { queue = []; if (!until && pose === base) pose = "idle" } else if (!until) pose = base; return }
   if (name === "WORD") { lastWord = now; queue = String(m || "").toLowerCase().replace(/[^a-z]/g, "").split("").filter(c => VOWEL[c]).slice(0, 4).map(c => VOWEL[c]); if (!queue.length) queue = ["ih"]; qAt = now; return }
   if (name === "LEVEL") { level = Math.max(0, Math.min(1, +m || 0)); return }
-  if (name === "POINT" && m && cv.isConnected) { const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; { const ox = m.x + scrollX, oy = m.y + scrollY; aim.to = { get x() { return ox - scrollX }, get y() { return oy - scrollY } } }          // kept as a place on the page, so scrolling does not move the arm off it
-    if (stage && calm) { goX = px } else if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); goX = Math.min(maxX, w.x + (pose === "write" ? .07 : 0) - side - (S.x - px)); goX = Math.max(homeX, goX); aim.arm = "left" }                    // walk to the place and stand beside it
+  if (name === "POINT" && m && cv.isConnected) { A.far = false; const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; { const ox = m.x + scrollX, oy = m.y + scrollY; aim.to = { get x() { return ox - scrollX }, get y() { return oy - scrollY } } }          // kept as a place on the page, so scrolling does not move the arm off it
+    if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); const want = w.x + (pose === "write" ? .07 : 0) - side - (S.x - px), can = calm ? px : Math.max(homeX, Math.min(maxX, want));
+      // too far to stand beside it: no stretched arm over the text. The teacher stays, opens a hand towards the board, and the frame on the board shows the place.
+      if (want - can > .08 || low - lean * .12 > r * 1.02) { A.far = true; aim.to = null; if (!calm) goX = homeX; pose = base = "board"; until = 0; return }
+      goX = can; aim.arm = "left" }                    // walk to the place and stand beside it
     if (pose !== "write") { pose = base = "point"; until = 0 } return }
   if (name === "PRAISE") { nodAt = t; smile = now + 2200; if (talking || until) return }        // a nod and a smile never interrupt what the teacher is doing
   if (name === "HOME") { goX = homeX; return }
@@ -113,6 +116,8 @@ function draw(L, quiet) {
   const gap = goX - px, walk = Math.abs(gap) > .012; if (walk) { const v = Math.sign(gap) * Math.min(Math.abs(gap) * 3.2, .75); px += v * dt; step += Math.abs(v) * dt * 8.5 }
   facing += ((walk ? Math.sign(gap) * Math.min(1, Math.abs(gap) * 5) * 48 : 0) - facing) * k; const sw = walk ? Math.min(1, Math.abs(gap) * 6) : 0; vrm.scene.position.x = px; A.walking = walk;
   const R1 = G.arm && aim.to ? (vrm.scene.updateMatrixWorld(true), reach(aim.arm, !!G.scribble)) : null; A.near = !!(R1 && R1.near && !walk);
+  // the page moved while the teacher walked: one new try from here, then the open hand instead of a long arm over the text
+  if (stage && pose === "point" && R1 && !R1.near && !walk) { if (!offAt) offAt = now; else if (now - offAt > 350) { offAt = 0; const to = { x: aim.to.x, y: aim.to.y }; if (!again) { again = true; A.act("POINT", to); again = !A.far } else { again = false; A.far = true; aim.to = null; pose = base = "board"; until = 0 } } } else if (A.near || pose !== "point") { offAt = 0; again = false }
   for (const b of BONES) {
     const n = vrm.humanoid.getNormalizedBoneNode(b); if (!n) continue; let [x, y, z] = G[b] || REST[b] || [0, 0, 0];
     if (R1 && (n === R1.up || n === R1.lo)) { n.quaternion.slerp(n === R1.up ? qu : ql, Math.min(1, k * 1.5)); continue }
@@ -157,6 +162,6 @@ function onScreen(bone) { const n = vrm.humanoid.getNormalizedBoneNode(bone), r 
 A.aimError = () => { if (!aim.to) return null; const s = onScreen(aim.arm + "UpperArm"), h = onScreen(aim.arm + "Hand"), a = Math.atan2(h.y - s.y, h.x - s.x), b = Math.atan2(aim.to.y - s.y, aim.to.x - s.x); let d = (a - b) / D; d = ((d + 540) % 360) - 180; return +d.toFixed(1) };
 A.fingers = () => { const o = {}; for (const s of ["left", "right"]) o[s] = FINGERS.map(f => { const n = vrm.humanoid.getNormalizedBoneNode(s + f + "Proximal"); return n ? Math.round(2 * Math.acos(Math.min(1, Math.abs(n.quaternion.w))) / D) : null }); return o };
 A.tip = () => { if (!aim.to) return null; const h = onScreen(aim.arm + "Hand"), e1 = onScreen(aim.arm + "LowerArm"), n = vrm.humanoid.getNormalizedBoneNode(aim.arm + "Hand"), l1 = n.position.length(), x = h.x + (h.x - e1.x) * TIP / l1, y = h.y + (h.y - e1.y) * TIP / l1; return Math.round(Math.hypot(x - aim.to.x, y - aim.to.y)) };
-A.state = () => ({ ready: A.ready, calm, x: +px.toFixed(2), walking: !!A.walking, near: !!A.near, pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
+A.state = () => ({ ready: A.ready, calm, x: +px.toFixed(2), walking: !!A.walking, near: !!A.near, far: !!A.far, pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
 A.gestures = Object.keys(GESTURES); A.actions = Object.keys(ACTS);
 export default A;
