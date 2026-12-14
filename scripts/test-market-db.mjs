@@ -233,6 +233,18 @@ if(!(await one("select to_regclass('public.course_pricing') is not null"))){ var
   const L=await one("select pricing_load()"); ok("tuition: the page data has courses, prices, limits and the history",L.courses.length===4&&L.limits.length===1&&L.history.length>10&&L.history.every(h=>h.who&&h.reason)&&L.history.some(h=>h.action==="price_change"&&h.detail.before&&h.detail.after));
   await q("set role authenticated"); ok("tuition: nobody reads the tables directly",/permission denied/.test((await tryq("select * from course_prices")).e)&&/permission denied/.test((await tryq("select pricing_problems('T1','CA')")).e)); await q("reset role"); await q("set role anon"); ok("tuition: visitors see nothing",/permission denied/.test((await tryq("select pricing_load()")).e)); await q("reset role");
   await as(""); await db.exec("delete from admins where user_id='"+id("other")+"'; delete from staff_audit where target_kind='course_price'");
+  { await as(""); const b11=await defs(); await db.exec(fs.readFileSync(S+"migrations/20270104_compliance_rules.sql","utf8")); const pr=async(c)=>(await one("select pricing_problems($1,'CA')",[c])).join(" | ");
+    await as("boss"); await q("select pricing_limit_save('CA-BC','CAD',40,4000,32,3200,false,'','back to normal')"); await price("T3","CA","CAD",3300); await as("");
+    ok("rules: by default nothing changes",/above our limit of 32/.test(await pr("T2"))&&/above our limit of 3200/.test(await pr("T3")));
+    await as("teach"); ok("rules: only the boss changes the rules",/Only the admin boss/.test((await tryq("select pricing_rule_save('CA-BC','both','both','sum','test')")).e));
+    await as("boss"); ok("rules: a reason is needed, and unknown values are refused",/Give a reason/.test((await tryq("select pricing_rule_save('CA-BC','both','both','sum','')")).e)&&!!(await tryq("select pricing_rule_save('CA-BC','any','both','sum','test')")).e);
+    await q("select pricing_rule_save('CA-BC','both','both','sum','combined rule test')"); await as("");
+    ok("rules: combined rule, long but cheap or short but dear is allowed",(await pr("T2"))===""&&(await pr("T3"))==="");
+    ok("rules: combined rule, a path is judged on all hours and the sum of its course prices",/hours and tuition 4699.* are both above/.test(await pr("P1")));
+    await as("boss"); await q("select pricing_rule_save('CA-BC','tuition','both','own','tuition only test')"); await as("");
+    ok("rules: tuition-only rule ignores hours; a path on its own price passes",(await pr("T2"))===""&&/Tuition 3300/.test(await pr("T3"))&&(await pr("P1"))==="");
+    ok("rules: each change is in the audit trail",(await one("select count(*)::int from staff_audit where action='price_rule'"))===2);
+    await db.exec(fs.readFileSync(S+"rollback/20270104_compliance_rules.sql","utf8")); ok("undo of rules: every function as before",b11===await defs()); }
   if(before8){ await db.exec(fs.readFileSync(S+"rollback/20270101_course_pricing.sql","utf8")); ok("undo of tuition: every function as before",before8===await defs()) } }
 // several managers for one school
 await as("head"); const mc1=await one("select school_manager_invite()"); ok("the school gets a code",/^[0-9A-F]{12}$/.test(mc1),mc1); await as("teach"); ok("a teacher cannot invite",(await tryq("select school_manager_invite()")).e);
