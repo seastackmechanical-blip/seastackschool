@@ -21,6 +21,9 @@ const GESTURES = {
   write:  { look: "board", turn: 1, arm: 1, scribble: 1 },
   praise: { look: "student", face: { happy: .8 }, nod: 1 },
 };
+// Fingers: how far each finger closes, 0 = straight, 1 = closed. [thumb, index, middle, ring, little]. "aim" is the hand that points or writes.
+const HAND = { rest: [.15, .22, .28, .32, .36], open: [.05, .06, .08, .1, .14], point: [.55, 0, .85, .9, .9], pen: [.6, .5, .6, .8, .85], chin: [.3, .35, .7, .8, .85] }, FINGERS = ["Thumb", "Index", "Middle", "Ring", "Little"];
+const HANDS = { talk: "open", sum: "open", ask: "open", adapt: "open", think: "chin", point: "point", write: "pen" };
 // Classroom action -> what the body does. One table for all teachers.
 const ACTS = { SPEAK: "talk", SUMMARIZE: "sum", DRAW: "write", DEMONSTRATE: "board", POINT: "point", HIGHLIGHT: "point", ASK: "ask", WAIT: "idle", LISTEN: "listen", ASSESS: "think", ADAPT: "adapt", PRAISE: "praise" };
 const LEVELS = [{ px: 2, spring: true, skip: 1 }, { px: 1, spring: true, skip: 2 }, { px: .7, spring: false, skip: 3 }];
@@ -82,6 +85,10 @@ function tick() {
     if (G.beat && talking && b === "rightHand") x += Math.sin(t * 2.9 + 1) * 10 * G.beat;
     e.set(x * D, y * D, z * D, "XYZ"); n.quaternion.slerp(q.setFromEuler(e), k);
   }
+  for (const s of ["left", "right"]) {
+    const h = HANDS[pose], c = HAND[G.arm ? (s === aim.arm ? h : "rest") : (pose === "think" || pose === "talk" || pose === "ask") && s === "left" ? "rest" : h || "rest"], sg = s === "left" ? -1 : 1;
+    FINGERS.forEach((f, i) => { const live = G.beat && talking && s === "right" ? Math.sin(t * 2.9 + i * .5) * .07 : Math.sin(t * .9 + i) * .015, w = Math.max(0, c[i] + live);
+      for (const j of i ? ["Proximal", "Intermediate", "Distal"] : ["Proximal", "Distal"]) { const n = vrm.humanoid.getNormalizedBoneNode(s + f + j); if (!n) continue; if (i) e.set(0, 0, sg * w * 72 * D, "XYZ"); else e.set(0, -sg * w * 38 * D, 0, "XYZ"); n.quaternion.slerp(q.setFromEuler(e), k) } }) }
   // eyes
   if (G.look === "board") eyeTo.set(side * .7, headY + (aim.dy < 0 ? -.7 : .3), 1); else if (G.look === "up") eyeTo.set(.5, headY + .6, 2); else eyeTo.copy(cam.position);
   eye.position.lerp(eyeTo, k);
@@ -101,6 +108,7 @@ const v3 = new THREE.Vector3();
 function onScreen(bone) { const n = vrm.humanoid.getNormalizedBoneNode(bone), r = cv.getBoundingClientRect(); vrm.scene.updateMatrixWorld(true); n.getWorldPosition(v3).project(cam); return { x: r.left + (v3.x + 1) / 2 * r.width, y: r.top + (1 - v3.y) / 2 * r.height } }
 // how many degrees the arm is off the target it points at
 A.aimError = () => { if (!aim.to) return null; const s = onScreen(aim.arm + "UpperArm"), h = onScreen(aim.arm + "Hand"), a = Math.atan2(h.y - s.y, h.x - s.x), b = Math.atan2(aim.to.y - s.y, aim.to.x - s.x); let d = (a - b) / D; d = ((d + 540) % 360) - 180; return +d.toFixed(1) };
+A.fingers = () => { const o = {}; for (const s of ["left", "right"]) o[s] = FINGERS.map(f => { const n = vrm.humanoid.getNormalizedBoneNode(s + f + "Proximal"); return n ? Math.round(2 * Math.acos(Math.min(1, Math.abs(n.quaternion.w))) / D) : null }); return o };
 A.state = () => ({ pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
 A.gestures = Object.keys(GESTURES); A.actions = Object.keys(ACTS);
 export default A;
