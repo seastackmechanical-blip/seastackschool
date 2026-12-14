@@ -180,7 +180,8 @@ async function loadMe(early){
   syncLearner();
   if(early) early();
   const T=A.teacher, S=A.school, person=T||A.learner, none=Promise.resolve({data:null});
-  const [ad,tn,ms,td,nt,mc,np,pw,po,py] = await Promise.all([
+  const [gc,ad,tn,ms,td,nt,mc,np,pw,po,py] = await Promise.all([
+    A.learner && A.learner.role==="parent" ? sb.rpc("my_guardian_checks") : none,
     A.aff ? sb.rpc("my_affiliate_dashboard") : none,
     T && T.status!=="approved" ? sb.rpc("my_teacher_note") : none,
     T && T.school_id ? sb.from("schools").select("id,name,status").eq("id",T.school_id).maybeSingle() : none,
@@ -193,7 +194,7 @@ async function loadMe(early){
     person || S ? sb.from("payments").select("id,booking_id,learner_id,teacher_id,school_id,starts_at,attendee_name,title,amount_cents,fee_cents,status,refund_reason,refund_hours,created_at").order("created_at",{ascending:false}).limit(300) : none,
     loadAlerts(), S ? loadSchoolExtras() : null, A.admin ? loadAdmin() : null]);
   if(!same()) return;
-  A.adash = ad.error ? null : ad.data; A.tnote = tn.error ? null : tn.data; A.mySchool = ms.data || null; A.tdocs = td;
+  A.kidCheck = gc.data || {}; A.adash = ad.error ? null : ad.data; A.tnote = tn.error ? null : tn.data; A.mySchool = ms.data || null; A.tdocs = td;
   A.notes = {}; (nt.data||[]).forEach(x=>{ A.notes[x.booking_id]=x }); A.contacts = mc.data || [];
   A.alertEmail = !np.data || np.data.email !== false; A.payWait = pw.data ? pw.data.country : null; A.payout = po.data || null; A.pays = py.data || [];
   A.full = true;
@@ -212,10 +213,10 @@ function syncLearner(){
 async function loadAdmin(){
   // payments and staff belong to the admin boss; an admin never asks for them
   const none=Promise.resolve({data:null});
-  const [r,l,b,f,sr,aq,ap,st,ex,rq,lg,wl,rr,at,ib,cl,fc] = await Promise.all([sb.rpc("admin_list_teachers"), sb.rpc("admin_list_learners"), sb.rpc("admin_list_bookings"), sb.rpc("admin_list_affiliates"),
+  const [gu,r,l,b,f,sr,aq,ap,st,ex,rq,lg,wl,rr,at,ib,cl,fc] = await Promise.all([sb.rpc("staff_guardians"), sb.rpc("admin_list_teachers"), sb.rpc("admin_list_learners"), sb.rpc("admin_list_bookings"), sb.rpc("admin_list_affiliates"),
     sb.rpc("admin_list_schools"), sb.rpc("staff_qualifications"), A.boss ? sb.rpc("admin_list_payments") : none, A.boss ? sb.rpc("boss_list_staff") : none, sb.rpc("staff_extras"), sb.rpc("staff_list_requests"),
     sb.rpc("staff_list_audit",{p_limit:300}), sb.from("payout_waitlist").select("country"), sb.rpc("admin_list_reviews"), sb.rpc("admin_attention"), sb.rpc("admin_inbox"), sb.rpc("admin_list_classes"), sb.rpc("staff_filter_config")]);
-  if(!sr.error) A.srows = sr.data;
+  if(!sr.error) A.srows = sr.data; A.guards = gu.error ? null : gu.data;
   A.aquals = aq.data || []; A.apays = ap.data || []; A.staffRows = st.data || [];
   A.bx = {}; A.rx = {};
   if(!ex.error && ex.data){ (ex.data.bookings||[]).forEach(x=>{ A.bx[x.id]=x }); (ex.data.reports||[]).forEach(x=>{ A.rx[x.id]=x }) }
@@ -343,7 +344,7 @@ function schoolClassesBox(){
   </div>`;
 }
 function schoolClassForm(x, team){
-  const locked = !!x && classHasUpcoming(x.id), dis = locked ? "disabled" : "", v = x || {type:"group",capacity:6,age_min:8,age_max:16,level:"Beginner",days:[],start_time:"16:00",duration_min:60,mode:"online",price:"",title:"",subject:"",language:"",place_city:"",teacher_id:team[0]?.id};
+  const locked = !!x && classHasUpcoming(x.id), dis = locked ? "disabled" : "", v = x || {type:"group",capacity:6,age_min:18,age_max:99,level:"Beginner",days:[],start_time:"16:00",duration_min:60,mode:"online",price:"",title:"",subject:"",language:"",place_city:"",teacher_id:team[0]?.id};
   return `<form class="row" id="sclassf" novalidate onsubmit="event.preventDefault();saveSchoolClass(this)" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
     <h3 style="grid-column:1/-1;margin:0">${x?"Edit class":"Create a class"}</h3>
     ${locked?`<div class="notice" style="grid-column:1/-1;margin:0">This class has upcoming bookings, so its days, time, length, kind and place can't be changed. You can still change the teacher, title, subject, language, level, ages, price and class size.</div>`:""}
@@ -355,7 +356,7 @@ function schoolClassForm(x, team){
     <label class="field">Price per lesson, in US dollars<input name="price" id="sc2-price" type="number" min="1" value="${v.price===""?"":+v.price}"></label>
     <label class="field">Kind of class<select name="type" id="sc2-type" ${dis} onchange="$('#sc2-capwrap').hidden=this.value==='private'"><option value="group" ${v.type==="group"?"selected":""}>Small group class</option><option value="private" ${v.type==="private"?"selected":""}>Private lesson</option></select></label>
     <label class="field" id="sc2-capwrap" ${v.type==="private"?"hidden":""}>Maximum class size<input name="cap" id="sc2-cap" type="number" min="2" max="50" value="${v.type==="group"?v.capacity:6}"></label>
-    <label class="field">Youngest age<input name="a0" id="sc2-a0" type="number" min="3" value="${v.age_min}"></label>
+    <label class="field">Youngest age<input name="a0" id="sc2-a0" type="number" min="3" value="${v.age_min}"><span class="small muted">Under 18: our staff check the class before it is public.</span></label>
     <label class="field">Oldest age<input name="a1" id="sc2-a1" type="number" min="3" value="${v.age_max>=99?"":v.age_max}" placeholder="no limit"></label>
     <label class="field">Where<select name="mode" id="sc2-mode" ${dis} onchange="$('#sc2-placewrap').hidden=this.value!=='in_person'"><option value="online" ${v.mode!=="in_person"?"selected":""}>Online</option><option value="in_person" ${v.mode==="in_person"?"selected":""}>In person</option></select></label>
     <label class="field" id="sc2-placewrap" ${v.mode==="in_person"?"":"hidden"}>City or area (public)<input name="place" id="sc2-place" maxlength="120" value="${esc(v.place_city||"")}" data-place="city" autocomplete="off"></label>
@@ -672,7 +673,7 @@ function adminLog(){
 /* ---------- the system filter for classes: every new or edited class passes an automatic check. A class that
    passes is public at once; one that trips a rule is held until staff look at it. Subjects come from one list. ---------- */
 const FLAG_WORDS = {contact:"Seems to contain contact details or a link", offsite_payment:"Mentions paying outside SeastackSchool", blocked_word:"Contains a word that is checked by hand",
-  high_price:"Unusually high price", child_in_person:"In person with children under 13", mixed_ages:"Young children and adults in one group"};
+  high_price:"Unusually high price", child_in_person:"In person with children under 13", mixed_ages:"Young children and adults in one group", minors:"Accepts students under 18: staff check every such class first"};
 function flagList(f){ return (f||[]).map(x=>FLAG_WORDS[x]||x) }
 // Shown to the teacher or school beside their own class.
 function reviewTag(x){
@@ -707,6 +708,7 @@ function adminClasses(){
       <select aria-label="Where" onchange="A.cmode=this.value;render()">${opt("","Online and in person",A.cmode)}${opt("online","Online",A.cmode)}${opt("in_person","In person",A.cmode)}</select>
       <select aria-label="Reason held" onchange="A.cflag=this.value;render()">${opt("","Any reason",A.cflag)}${Object.keys(FLAG_WORDS).map(k=>opt(k,FLAG_WORDS[k],A.cflag)).join("")}</select>
     </div>
+    ${guardianBox()}
     ${list.length?`<div class="scroll"><table class="admin" style="min-width:900px"><thead><tr><th>Class</th><th>Teacher</th><th>Price</th><th>Status</th><th>Decision</th></tr></thead><tbody>
     ${list.map(r=>`<tr>
       <td><b>${esc(r.title)}</b><div class="small muted">${esc(r.subject)} · ${esc(r.level)} · ages ${r.age_min}${r.age_max>=99?"+":"–"+r.age_max} · ${r.type==="private"?"Private":"Group of up to "+r.capacity} · ${r.mode==="in_person"?"In person"+(r.place_city?", "+esc(r.place_city):""):"Online"} · taught in ${esc(r.language)}</div>
@@ -717,7 +719,7 @@ function adminClasses(){
         ${(r.review_flags||[]).length?`<div class="small" style="margin-top:4px">${flagList(r.review_flags).map(esc).join("<br>")}</div>`:""}
         ${r.review_status==="approved"?`<div class="small muted" style="margin-top:4px">${r.by_system?"Passed the automatic check":"Approved by staff"}</div>`:""}${r.review_note?`<div class="small muted" style="margin-top:4px">Reason given: ${esc(r.review_note)}</div>`:""}</td>
       <td><input id="cnote-${r.id}" aria-label="Reason for ${esc(r.title)}" placeholder="Reason, shown to the teacher (needed to hide)" maxlength="500">
-        <div class="acts">${r.review_status!=="approved"?`<button class="btn sm" onclick="reviewClass('${r.id}',true)">Approve</button>`:""}${r.review_status!=="rejected"?`<button class="btn sm ghost" onclick="reviewClass('${r.id}',false)">Hide</button>`:""}</div></td>
+        <div class="acts">${r.review_status==="approved"?"":r.age_min<ADULT_AGE?`<button class="btn sm" aria-expanded="${A.minorOpen===r.id}" onclick="A.minorOpen=A.minorOpen==='${r.id}'?null:'${r.id}';render();minorHistory('${r.id}')">Checklist: under 18</button>`:`<button class="btn sm" onclick="reviewClass('${r.id}',true)">Approve</button>`}${r.review_status!=="rejected"?`<button class="btn sm ghost" onclick="reviewClass('${r.id}',false)">Hide</button>`:""}</div>${A.minorOpen===r.id?minorForm(r):""}</td>
     </tr>`).join("")}</tbody></table></div>${rows.length>=1000?`<p class="small muted">Showing the 1000 most recent classes.</p>`:""}`
     :`<div class="empty">${rows.length?(f==="pending"?"No class is waiting for you.":"No classes match."):"No classes have been listed yet."}</div>`}
     <details style="margin-top:22px"><summary>What the automatic check holds, and the lists it uses</summary>
@@ -732,6 +734,52 @@ function adminClasses(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="term-new" aria-label="New word or phrase" placeholder="New word or phrase" maxlength="60" style="flex:1;min-width:180px;max-width:320px"><button class="btn sm" onclick="addTerm()">Add</button></div>
     </details>
   </div>`;
+}
+/* ---------- students under 18: staff check every class that accepts them, and every parent before the first lesson. The server decides; these are only its forms. ---------- */
+const ADULT_AGE = 18;
+const MINOR_POINTS = {identity:"Teacher's identity was checked and the account is in order",qualifications:"Qualifications and experience suit this class",age:"The subject and level suit these ages",materials:"Materials and description are suitable for children",safeguarding:"Safeguarding rules for this country were looked at",communication:"Contact stays on SeastackSchool; the teacher knows the rules",parents:"It is clear how parents are involved",background:"Background check: what applies here is written below"};
+function minorForm(r){
+  return `<form class="box" style="margin-top:10px;min-width:280px" novalidate onsubmit="event.preventDefault();approveMinor('${r.id}',this)"><b>Before children can join</b>
+    ${Object.keys(MINOR_POINTS).map(k=>`<label class="small" style="display:flex;gap:8px;margin:8px 0"><input type="checkbox" name="${k}" style="width:18px;height:18px;min-height:0;flex:none;margin:0"> <span>${MINOR_POINTS[k]}</span></label>`).join("")}
+    <label class="field">What you checked, and which background check applies<textarea name="note" rows="3" maxlength="500"></textarea></label>
+    <p class="small muted">Approval is our own check. It is not a guarantee that a teacher is safe, and must not be presented as one.</p><button class="btn sm">Approve for under 18</button><div id="mh-${r.id}" class="small muted" style="margin-top:8px"></div></form>`;
+}
+async function minorHistory(id){ if(A.minorOpen!==id) return; const r=await sb.rpc("staff_minor_history",{p_class:id}), el=$("#mh-"+id); if(el && !r.error) el.innerHTML=(r.data||[]).map(x=>`${new Date(x.at).toLocaleDateString()}: ${x.approved?"approved":"hidden"} for ages ${x.age_min} to ${x.age_max} by ${esc(x.by_email||"staff")}. ${esc(x.note)}`).join("<br>") || "No earlier decision." }
+async function approveMinor(id, f){
+  const c={}; Object.keys(MINOR_POINTS).forEach(k=>{ c[k]=f[k].checked });
+  if(Object.values(c).includes(false)) return toast("Look at every point of the checklist first");
+  const r=await sb.rpc("staff_approve_minor_class",{p_id:id,p_checks:c,p_note:f.note.value.trim()}); if(r.error) return toast(r.error.message);
+  A.minorOpen=null; await Promise.all([loadAdmin(), loadPublic()]); toast("Class approved for students under 18. It is public now."); render();
+}
+function guardianBox(){
+  const g=A.guards; if(!g) return ""; const wait=g.list.filter(x=>x.status==="pending"), done=g.list.filter(x=>x.status!=="pending"), s=g.settings||{};
+  return `<details class="box" style="margin-bottom:14px" ${wait.length||s.minors_paused?"open":""}><summary><b>Students under 18</b> <span class="small muted">${wait.length} ${wait.length===1?"parent waits":"parents wait"} for a check${s.minors_paused?" · lessons for children are paused":""}</span></summary>
+    <p class="small muted" style="margin:10px 0">A parent account alone does not prove that somebody is the parent. Speak with the person, for example in a video call, before you confirm. Do not keep copies of documents and do not write document numbers here.</p>
+    ${wait.map(x=>`<div class="lesson"><div style="flex:1;min-width:220px"><b>${esc(x.parent||"(no name)")}</b> says: ${x.relation==="parent"?"parent":"legal guardian"} of <b>${esc(x.child)}</b>${x.birth_year?", born "+x.birth_year:""}<div class="small muted" style="overflow-wrap:anywhere">${esc(x.email||"")} · ${esc(x.country||"no country")} · account since ${new Date(x.parent_since).toLocaleDateString()} · asked ${new Date(x.declared_at).toLocaleDateString()}</div>
+      <input id="gw-${x.child_id}" maxlength="300" aria-label="How you checked ${esc(x.parent||"this parent")}, or the reason for no" placeholder="How you checked it, or the reason for no" style="width:100%;margin-top:8px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"></div><div class="acts"><button class="btn sm" onclick="decideGuardian('${x.child_id}',true)">Confirm</button><button class="btn sm ghost" onclick="decideGuardian('${x.child_id}',false)">Not confirmed</button></div></div>`).join("")||`<p class="small">No parent is waiting.</p>`}
+    ${done.length?`<details><summary class="small">Decided (${done.length})</summary>${done.map(x=>`<p class="small">${esc(x.parent||"(no name)")}, ${esc(x.child)}: ${x.status==="confirmed"?"confirmed":"not confirmed"}${x.decided_at?", "+new Date(x.decided_at).toLocaleDateString():""}. ${esc(x.method||x.note)} ${x.status==="confirmed"?`<button class="btn sm ghost" onclick="withdrawGuardian('${x.child_id}')">${A.gw===x.child_id?"Press again to withdraw":"Withdraw"}</button>`:""}</p>`).join("")}</details>`:""}
+    ${A.boss?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><input id="sg-why" maxlength="300" aria-label="Reason" placeholder="Reason (needed)" style="flex:1;min-width:180px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><button class="btn sm ghost" onclick="pauseMinors(${!s.minors_paused})">${s.minors_paused?"Allow bookings for children again":"Emergency: stop new bookings for children"}</button></div><p class="small muted">This stops new lessons for children only. Lessons already booked stay; cancel those in Bookings.</p>`:""}
+  </details>`;
+}
+async function decideGuardian(id, ok, why){
+  const t=why||($("#gw-"+id)||{value:""}).value.trim(), r=await sb.rpc("staff_guardian_decide",{p_child:id,p_ok:ok,p_method:ok?t:"",p_note:ok?"":t}); if(r.error) return toast(r.error.message);
+  await loadAdmin(); toast(ok?"Confirmed. The parent has been told.":"Saved. The parent has been told why."); render();
+}
+function withdrawGuardian(id){ if(A.gw!==id){ A.gw=id; return render() } A.gw=null; decideGuardian(id,false,"The check was withdrawn by staff. Write to us from the Help page.") }
+async function pauseMinors(on){ const w=$("#sg-why").value.trim(); if(w.length<5) return toast("Write the reason first"); const r=await sb.rpc("boss_safeguard",{p_pause:on,p_hold_messages:null,p_reason:w}); if(r.error) return toast(r.error.message); await loadAdmin(); toast(on?"New lessons for children are stopped":"Children can be booked again"); render() }
+// the parent's side: one short declaration for each child
+function kidCheckBox(k){
+  const s=(A.kidCheck||{})[k.id]; if(s && s.status==="confirmed") return `<div class="small" style="margin-top:8px"><span class="tag ok">Parent check complete</span></div>`;
+  if(s && s.status==="pending") return `<div class="small" style="margin-top:8px"><span class="tag group">Parent check: waiting for our staff</span> <span class="muted">We may contact you by email. You can book when it is complete.</span></div>`;
+  return `<details class="small" style="margin-top:8px" ${A.focusCheck?"open":""}><summary><b>Parent check needed before the first lesson</b></summary>${s?`<p>Last time we could not confirm it. ${esc(s.note||"")}</p>`:""}
+    <form novalidate onsubmit="event.preventDefault();askKidCheck('${k.id}',this)"><label class="field" style="margin:8px 0">I am ${esc(k.first_name)}'s<select name="rel"><option value="parent">parent</option><option value="legal_guardian">legal guardian</option></select></label>
+    <label style="display:flex;gap:8px;margin:6px 0"><input type="checkbox" name="adult"> I am 18 or older.</label><label style="display:flex;gap:8px;margin:6px 0"><input type="checkbox" name="right"> I have the right to arrange lessons for this child.</label>
+    <p class="muted">Our staff check this before the first lesson. We keep your answer and the date. Please don't send documents.</p><button class="btn sm">Ask for the check</button></form></details>`;
+}
+async function askKidCheck(id, f){
+  if(!f.adult.checked || !f.right.checked) return toast("Tick both statements first");
+  const r=await sb.rpc("guardian_declare",{p_child:id,p_relation:f.rel.value,p_adult:true,p_right:true}); if(r.error) return toast(r.error.message);
+  A.focusCheck=0; await loadMe(); toast("Thank you. Our staff will check it."); render();
 }
 async function reviewClass(id, ok){
   const el=$("#cnote-"+id), note=el?el.value.trim():"";
@@ -1244,7 +1292,7 @@ function classEditForm(){
     <label class="field">Price per lesson, in US dollars<input name="price" id="ed-price" type="number" min="1" value="${+x.price}"></label>
     <label class="field">Kind of class<select name="type" id="ed-type" ${dis} onchange="$('#ed-capwrap').hidden=this.value==='private'"><option value="private" ${x.type==="private"?"selected":""}>Private lesson</option><option value="group" ${x.type==="group"?"selected":""}>Small group class</option></select></label>
     <label class="field" id="ed-capwrap" ${x.type==="private"?"hidden":""}>Maximum class size<input name="cap" id="ed-cap" type="number" min="2" max="50" value="${x.type==="group"?x.capacity:6}"></label>
-    <label class="field">Youngest age<input name="a0" id="ed-a0" type="number" min="3" value="${x.age_min}"></label>
+    <label class="field">Youngest age<input name="a0" id="ed-a0" type="number" min="3" value="${x.age_min}"><span class="small muted">Under 18: our staff check the class before it is public.</span></label>
     <label class="field">Oldest age<input name="a1" id="ed-a1" type="number" min="3" value="${x.age_max}"></label>
     <label class="field">Where<select name="mode" id="ed-mode" ${dis} onchange="$('#ed-placewrap').hidden=this.value!=='in_person'"><option value="online" ${x.mode!=="in_person"?"selected":""}>Online</option><option value="in_person" ${x.mode==="in_person"?"selected":""}>In person</option></select></label>
     <label class="field" id="ed-placewrap" ${x.mode==="in_person"?"":"hidden"}>City or area (public)<input name="place" id="ed-place" maxlength="120" value="${esc(x.place_city||"")}"></label>
@@ -1524,9 +1572,9 @@ function accountPage(){
 }
 function familyBox(){
   return `<div class="box"><h3>My children</h3>
-    <p class="muted small">Children under 13 don't need their own account. Add them here, and when you book you choose which child the lesson is for. Their age is worked out from the year of birth, so it goes up by itself. The school grade and note are optional, and are shown only to the teachers of the classes you book for that child. Keep the note to learning needs: no school name, address or contact details.</p>
+    <p class="muted small">Students under 18 don't book lessons alone: you book for them here. Add your child, and when you book you choose which child the lesson is for. Their age is worked out from the year of birth, so it goes up by itself. The school grade and note are optional, and are shown only to the teachers of the classes you book for that child. Keep the note to learning needs: no school name, address or contact details.</p>
     ${A.children.length?A.children.map(k=>`<div class="lesson"><div style="flex:1;min-width:200px"><b>${esc(k.first_name)}</b>, age ${kidAge(k)}${k.birth_year?` (born ${k.birth_year})`:""}
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input id="cgrade-${k.id}" value="${esc(k.grade||"")}" maxlength="80" placeholder="School grade or level" aria-label="School grade or level of ${esc(k.first_name)}" style="flex:0 1 170px;min-width:130px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><input id="cnote-${k.id}" value="${esc(k.note||"")}" maxlength="300" placeholder="Learning needs only: no school name, address or contact details" aria-label="Note for teachers about ${esc(k.first_name)}" style="flex:1;min-width:180px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><button class="btn ghost sm" onclick="saveChildNote('${k.id}')">Save</button></div></div><button class="btn ghost sm" onclick="dropChild('${k.id}')">${A.removingChild===k.id?(n=>n?`Confirm: remove and cancel ${n} ${n===1?"lesson":"lessons"}`:"Confirm remove")(kidUpcoming(k.id)):"Remove"}</button></div>`).join(""):`<div class="empty" style="margin-bottom:12px">No children added yet.</div>`}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><input id="cgrade-${k.id}" value="${esc(k.grade||"")}" maxlength="80" placeholder="School grade or level" aria-label="School grade or level of ${esc(k.first_name)}" style="flex:0 1 170px;min-width:130px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><input id="cnote-${k.id}" value="${esc(k.note||"")}" maxlength="300" placeholder="Learning needs only: no school name, address or contact details" aria-label="Note for teachers about ${esc(k.first_name)}" style="flex:1;min-width:180px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><button class="btn ghost sm" onclick="saveChildNote('${k.id}')">Save</button></div>${kidCheckBox(k)}</div><button class="btn ghost sm" onclick="dropChild('${k.id}')">${A.removingChild===k.id?(n=>n?`Confirm: remove and cancel ${n} ${n===1?"lesson":"lessons"}`:"Confirm remove")(kidUpcoming(k.id)):"Remove"}</button></div>`).join(""):`<div class="empty" style="margin-bottom:12px">No children added yet.</div>`}
     <form class="row" id="childf" novalidate onsubmit="event.preventDefault();addChild(this)">
       <label class="field">Child's first name<input name="n" id="ch-name" maxlength="60"></label>
       <label class="field">Year of birth<input name="a" id="ch-born" type="number" inputmode="numeric" min="${new Date().getFullYear()-17}" max="${new Date().getFullYear()-3}" placeholder="e.g. ${new Date().getFullYear()-9}"></label>
@@ -1663,7 +1711,7 @@ function showRealBooking(){
     return;
   }
   const parent=A.learner?.role==="parent";
-  const kids=parent?A.children.filter(k=>kidAge(k)>=c.ages[0] && kidAge(k)<=c.ages[1]):[];
+  let kids=parent?A.children.filter(k=>kidAge(k)>=c.ages[0] && kidAge(k)<=c.ages[1]):[];
   const myAge=!parent && A.learner ? (A.learner.birth_date ? dobAge(A.learner.birth_date) : A.learner.birth_year ? new Date().getFullYear()-A.learner.birth_year : null) : null;
   let block="";   // why this visitor can't book, if they can't
   if(!A.user) block=`To book this class, sign in or create a free student or parent account.<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="#/account" onclick="A.mode='signup';A.kind='${c.ages[1]<13?"parent":"student"}';$('#dlg').close()">Create ${c.ages[1]<13?"a parent":"an"} account</a><a class="btn sm ghost" href="#/account" onclick="A.mode='signin';$('#dlg').close()">Sign in</a></div>`;
@@ -1671,10 +1719,14 @@ function showRealBooking(){
   else if(A.learner.status!=="active") block="This account is suspended, so it can't book lessons.";
   else if(!parent && c.ages[1]<13) block="This class is for children under 13, so it's booked from a parent account.";
   else if(!parent && !A.learner.birth_year) block=`<b>One step before you can book:</b> add your date of birth to your profile, so we can check this class fits your age. It takes a few seconds.<div style="margin-top:10px"><a class="btn sm" href="#/account" onclick="A.focusBirth=1;$('#dlg').close()">Finish my profile</a></div>`;
+  else if(!parent && !A.learner.birth_date && myAge===ADULT_AGE) block=`<b>One step before you can book:</b> add your full date of birth. The year alone does not show whether you are ${ADULT_AGE}.<div style="margin-top:10px"><a class="btn sm" href="#/account" onclick="A.focusBirth=1;$('#dlg').close()">Finish my profile</a></div>`;
+  else if(!parent && myAge<ADULT_AGE) block=`Students under ${ADULT_AGE} don't book lessons alone. Ask a parent or legal guardian to create a free parent account, add you to it and book this class for you.`;
   else if(!parent && (myAge<c.ages[0] || myAge>c.ages[1])) block=`This class is for ${ageLabel(c.ages).toLowerCase()}, so it doesn't fit your age.`;
   else if(parent && !A.children.length) block=`<b>One step before you can book:</b> add your child to your account (first name and year of birth).<div style="margin-top:10px"><a class="btn sm" href="#/account" onclick="A.focusChild=1;$('#dlg').close()">Add my child</a></div>`;
   else if(parent && !kids.length) block=`This class is for ${ageLabel(c.ages).toLowerCase()}. None of the children on your account are that age.`;
+  else if(parent && !kids.some(k=>((A.kidCheck||{})[k.id]||{}).status==="confirmed")) block=kids.some(k=>((A.kidCheck||{})[k.id]||{}).status==="pending")?"Our staff are checking your parent details. You can book when the check is complete.":`<b>One step before the first lesson:</b> we check that you are the parent or legal guardian.<div style="margin-top:10px"><a class="btn sm" href="#/account" onclick="A.focusCheck=1;$('#dlg').close()">Start the parent check</a></div>`;
   if(!block && PAY.enabled && !PAY.payable.has(c.t)) block=(t.school?"This school":"This teacher")+" isn't set up to take paid bookings yet. Please check back soon.";
+  if(!block) kids=kids.filter(k=>((A.kidCheck||{})[k.id]||{}).status==="confirmed");      // only a child whose parent check is complete can be chosen
   if(kids.length && !kids.some(k=>k.id===RB.child)) RB.child=kids[0].id;
   const ss=sessions(c), days=[...new Set(ss.map(s=>fmtDay(s.start)))], many=ss.length>16;      // many open times: choose the day first
   if(many && !days.includes(RB.day)) RB.day=fmtDay((ss.find(s=>s.key===RB.key)||ss[0]).start);
@@ -2590,7 +2642,7 @@ tabBar();
 function profileGapText(){
   if(!A.learner || A.learner.status!=="active") return "";
   if(A.learner.role==="parent") return A.children.length ? "" : `Before you can book, add your child to your account. <a href="#/account" onclick="A.focusChild=1">Add my child</a>`;
-  return A.learner.birth_date ? "" : A.learner.birth_year ? `Please add your full date of birth to your profile (it must be in ${A.learner.birth_year}). <a href="#/account" onclick="A.focusBirth=1">Add it</a>` : `Before you can book, add your date of birth to your profile. <a href="#/account" onclick="A.focusBirth=1">Finish my profile</a>`;
+  return A.learner.birth_date || (A.learner.birth_year && new Date().getFullYear()-A.learner.birth_year>ADULT_AGE) ? "" : A.learner.birth_year ? `Please add your full date of birth to your profile (it must be in ${A.learner.birth_year}). <a href="#/account" onclick="A.focusBirth=1">Add it</a>` : `Before you can book, add your date of birth to your profile. <a href="#/account" onclick="A.focusBirth=1">Finish my profile</a>`;
 }
 function profileHint(r){
   const old=document.getElementById("profile-hint"); if(old) old.remove();

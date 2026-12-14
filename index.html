@@ -813,8 +813,8 @@ function listings(){
     <label class="field">Student level<select name="level" id="nc-level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></label>
     <label class="field">Price per lesson, in US dollars<input name="price" id="nc-price" type="number" min="1" value="20" required></label>
     <label class="field" id="nc-capwrap" hidden>Maximum class size<input name="cap" id="nc-cap" type="number" min="2" max="50" value="6"></label>
-    <label class="field">Youngest age<input name="a0" id="nc-a0" type="number" min="3" value="8"></label>
-    <label class="field">Oldest age<input name="a1" id="nc-a1" type="number" min="3" value="12"></label>
+    <label class="field">Youngest age<input name="a0" id="nc-a0" type="number" min="3" value="18"><span class="small muted">Under 18: our staff check the class before it is public.</span></label>
+    <label class="field">Oldest age<input name="a1" id="nc-a1" type="number" min="3" value="99"></label>
     <fieldset class="field" style="grid-column:1/-1;border:0;padding:0;margin:0"><legend>Schedule: which days?</legend><div class="chips">
       ${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((d,i)=>`<label class="chip"><input type="checkbox" name="day" value="${i}" ${i===2||i===4?"checked":""}> ${d}</label>`).join("")}</div></fieldset>
     <label class="field">Start time (your time)<input name="time" id="nc-time" type="time" value="17:00" required></label>
@@ -842,12 +842,12 @@ function help(){
     ["How do time zones work?","Every time on SeastackSchool is shown in your device's time zone. Teachers set hours in theirs, and we convert automatically."],
     ["Are the teachers and classes real?","Yes. Every listing belongs to a real teacher or school whose account SeastackSchool staff have approved, and can be booked with a free student or parent account."+(window.PAYON?" Lessons are paid for when you book them.":" Online payment is not open yet, so nothing is charged.")],
     ["What's the difference between a private lesson and a small group class?","A private lesson is one student, one-to-one with the teacher. A small group class has a maximum size the teacher sets, shown on each listing with the places left."],
-    ["Who can book?","Students aged 13 and over book for themselves. Parents book for their children from a parent account and choose which child each lesson is for."],
+    ["Who can book?","Students aged 18 and over book for themselves. For anyone under 18, a parent or legal guardian books from a parent account and chooses which child each lesson is for. Our staff check the parent before the first lesson."],
     ["Are classes online or in person?","Both. Each class says whether it is online or in person. Online classes are joined through the teacher's video link from My lessons. In-person classes show their city publicly, and the full address is shown only to people who have booked."],
     ["Can a school use SeastackSchool?","Yes. A school registers, uploads documents that show it is registered or licensed, and is reviewed before its page goes public. An approved school invites its own teachers and approves them, and their classes appear under the school's name. A school's page says its documents were reviewed by SeastackSchool; that is not the same as government accreditation."],
     ["How does the affiliate program work?","Affiliates share a personal link. Teachers, students and parents who sign up through it within 90 days count as that affiliate's referrals. Commission will be a share of what SeastackSchool collects from those accounts, and it starts when online payment opens. Affiliate accounts are reviewed before they are activated."],
     ["What does SeastackSchool record about my visit?","The page you opened, the website you came from, your country, whether you used a phone or a computer, and the time. This helps us see how people find the site. No cookies, names or IP addresses are stored for it."],
-    ["Can my child have their own account?","Learners under 13 are managed from a parent account. Parents book, pay and see every lesson link."],
+    ["Can my child have their own account?","Learners under 13 are managed from a parent account. From 13, a student can have an account, but until 18 a parent or legal guardian books the lessons from a parent account."],
     ["What if I need to cancel?","Cancel from My lessons at any time before the lesson starts. Nothing is charged yet, so there is nothing to refund."],
     ["How do teacher accounts work?","Teachers create an account with their email, confirm it, and fill in a profile. Each account is reviewed before the teacher's profile and classes become public."]
   ];
@@ -884,7 +884,7 @@ $("#dlg").addEventListener("close",()=>{ if(BK.step==="done") render() });
 </script>
 <script type="importmap">{"imports":{"three":"./vendor/3d/three.module.js","three/addons/":"./vendor/3d/addons/","@pixiv/three-vrm":"./vendor/3d/three-vrm.module.min.js"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="accounts.js?v=56"></script>
+<script src="accounts.js?v=57"></script>
 <script src="tutor.js?v=16"></script>
 <link rel="stylesheet" href="school.css?v=15">
 <script src="classroom.js?v=13"></script>
