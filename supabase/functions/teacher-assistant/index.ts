@@ -75,13 +75,15 @@ ${notes.replace(/<\/?teacher_notes>/gi, " ") || "(none)"}
 </teacher_notes>`;
   const done = (tin: number, tout: number, state: string) => db.rpc("assistant_done", { p_id: go.id, p_in: tin, p_out: tout, p_state: state });
   try {
-    const client = new Anthropic({ apiKey: key, maxRetries: 1 });
-    const res = await client.messages.create({
+    const client = new Anthropic({ apiKey: key, maxRetries: 0 });
+    const write = () => client.messages.create({
       model: go.model, max_tokens: go.max_tokens,
       system: [{ type: "text", text: RULES + "\n\n" + KINDS[kind] }],
       output_config: { effort: "low" },        // a draft needs little thinking; without this the thinking uses up the room for the text
       messages: [{ role: "user", content: ask }],
     } as Anthropic.MessageCreateParamsNonStreaming);
+    // one more try, only when the provider answered that it was busy (nothing was written, nothing is charged). A broken connection is never tried again: it could be charged twice.
+    const res = await write().catch((e) => { if (e instanceof Anthropic.APIError && (e.status === 429 || (e.status ?? 0) >= 500)) return write(); throw e; });
     const t = res.content.find((c) => c.type === "text");
     let text = (t && t.type === "text" ? t.text : "").trim();
     // refused, empty and cut-short drafts are not counted against the teacher; their cost still counts for the budget
