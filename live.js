@@ -122,10 +122,12 @@ function lvStop(){ lvHush(); lvEar(false); LV.on=LV.hold=LV.asked=LV.earAsk=fals
 // after the talk the teacher keeps leading: gives the exercise aloud, and the marked answer is spoken too
 function lvVoice(t,rate){ const u=new SpeechSynthesisUtterance(t), v=lvStyle(), lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=rate||(v.rate||1)*lvRate(); u.pitch=v.pitch||1; return u }
 function lvTell(t){ if(LV.mute) return; if(LV.d3){ lvHush(); const run=LV.run; LV.quiet=true; lv3("LINE",[{act:"SPEAK"}]); return lvSay({say:t,ok:()=>run===LV.run,end:()=>{ LV.quiet=false; lvMouth(false); lv3("WAIT") }}) } LV.heard=t; const dev=()=>{ if(window.speechSynthesis) speechSynthesis.speak(lvVoice(t)) }; if(lvNat()&&t.length<=1200) lvAzure(t).then(a=>{ if(!a) return dev(); if(window.speechSynthesis) speechSynthesis.cancel(); a.play().catch(dev) }); else dev() }
+// the short spoken summary comes from the lesson itself; the same points are written in the step Improve
+const lvKeep = l => { const k=scSplit((((SC.st&&SC.st.steps)||{})[l.n]||{}).explain||"").slice(0,2).join(" "); return k?`Keep this in mind. ${k} `:"" };
 // when the work is marked: say where the student stands and what comes next
 function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=scDone(), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length, next=((SC.st&&SC.st.state.lessons)||[]).find(x=>x.tutor===l.tutor&&x.pos===l.pos+1);
   const last=scLast&&scLast(), miss=last&&((last.check_result||{}).criteria||[]).find(c=>!c.met), tip=miss&&miss.name?` For more practice, work on this point: ${miss.name}.`:""; lvNote("SUMMARIZE");
-  if(ex.length&&got===ex.length) lvTell(`That was the last exercise of this lesson. ${next?`Next time: ${next.title}.`:"This was the last lesson of the course."}`); else lvTell(`${got?`That is ${got} of ${ex.length} exercises done.`:"This one is not there yet. Take your time."}${tip}`) }
+  if(ex.length&&got===ex.length) lvTell(`That was the last exercise of this lesson. ${!SC.scene||(last&&last.check_result.exercise==="challenge"&&last.check_result.passed)?lvKeep(l):""}${next?`Next time: ${next.title}.`:"This was the last lesson of the course."}`); else lvTell(`${got?`That is ${got} of ${ex.length} exercises done.`:"This one is not there yet. Take your time."}${tip}`) }
 function lvEnd(){ scMem("lv-at:"+LV.key,""); lvStop(); LV.led=true; const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) SC.ex=e.id; scStep(2); lvNote("ASSESS",{how:"exercise"}); if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
@@ -134,7 +136,9 @@ function lvGo(n){
   LV.acts=x.do||lvPlan(x,!n||LV.lines[n-1].s!==x.s); LV.acts.forEach(a=>lvNote(a.act)); lv3("LINE",LV.acts); scMem("lv-at:"+LV.key,String(n));
   LV.busy=true; render(); lvSay(x);
 }
-function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; lv3("TALK",false); lv3("ASK"); render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)*(lvStyle().wait||1)/lvRate()); lvMouth(false); lv3("WAIT") }
+// a silent student: after a while the teacher offers help once, and never while the student is writing
+function lvPatient(){ const run=LV.run, n=LV.n; LV.timer=setTimeout(()=>{ const b=$("#lv-a"); if(run!==LV.run||!LV.asked||LV.n!==n||!lvOn()||(b&&b.value.trim())) return; lvNote("ADAPT",{how:"help after silence"}); LV.help=lvStyle().say_wait||"Take your time. A short answer is fine. If it is not clear, press Stop, I have a question, and I will show it in another way."; const p=$("#lv-help"); if(p){ p.textContent=LV.help; p.hidden=false } lvTell(LV.help) },(lvStyle().help_after||40)*1000) }
+function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; lv3("TALK",false); lv3("ASK"); render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); lvPatient(); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)*(lvStyle().wait||1)/lvRate()); lvMouth(false); lv3("WAIT") }
 // sentences; a point inside a number (12.50), an address or "1." at the start of a line does not end one
 const lvParts = t => (String(t).match(/[\s\S]+?(?:[.!?]+["”’)]*(?=\s|$)\s*|$)/g)||[String(t)]).reduce((a,p)=>{ if(a.length&&/(?:^|\s)(?:\d+|[A-Za-z]|e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr)\.\s*$/.test(a[a.length-1])&&!/\S[^\S\n]+\S*\d+\.\s*$/.test(a[a.length-1])) a[a.length-1]+=p; else a.push(p); return a },[]);
 function lvSay(x){
@@ -205,7 +209,7 @@ function lvAnswer(ev){ ev.preventDefault(); const a=($("#lv-a").value||"").trim(
 function lvTeach(c){
   const t=c.teacher, x=LV.lines[LV.n]||{say:""}, text=LV.pre+x.say; let i=0; Promise.resolve().then(lvShow);
   return `<div class="teach ${LV.busy&&LV.mute?"lv-talk":""}">${lvFace(t,118,x.mood||"talk")}<div class="bub"><span>${esc(t.name)}, AI teacher, not a person</span><div class="words lv-words" aria-live="polite">${text.split(/(\s+)/).map(w=>{ const k=i; i+=w.length; return w.trim()?`<span data-i="${k}">${esc(w)}</span>`:" " }).join("")}</div>
-    ${LV.asked?`<form class="stack" onsubmit="lvAnswer(event)"><label class="f">Your answer<input id="lv-a" oninput="lv3Hear()" maxlength="400" autocomplete="off" required></label><div class="row"><button class="b am s" ${scOff()?"disabled":""}>Answer</button><button type="button" class="b g s" onclick="lvGo(LV.n+1)">Carry on without answering</button></div></form>`:""}</div></div>`;
+    ${LV.asked?`<form class="stack" onsubmit="lvAnswer(event)"><p id="lv-help" class="sm" hidden></p><label class="f">Your answer<input id="lv-a" oninput="lv3Hear()" maxlength="400" autocomplete="off" required></label><div class="row"><button class="b am s" ${scOff()?"disabled":""}>Answer</button><button type="button" class="b g s" onclick="lvGo(LV.n+1)">Carry on without answering</button></div></form>`:""}</div></div>`;
 }
 function lvCtl(){
   const off=LV.n<1?"disabled":"", sp=+scMem("lv-speed")||1, mic=lvCanHear()?`<button type="button" class="b g s" aria-pressed="${LV.ear}" onclick="lvMic()">Microphone: ${LV.ear?"on":"off"}</button>`:"";

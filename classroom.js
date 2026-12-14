@@ -232,6 +232,7 @@ function scBoard(c,l,d){
   }
   const shown=SC.level&&SC.level.status==="shown", done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);
   return `${drawn}${!done&&SC.scene?"":`<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>`}${!done&&SC.scene?"":done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"Your answers show that you understand it.":SC.scene?"One thing is left: use the skill in a new situation.":""} ${s.improve&&!SC.scene&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
+    ${done&&!SC.scene&&((SC.st.steps||{})[l.n]||{}).explain?`<div><h3>Keep this in mind</h3><ul class="need">${scSplit(((SC.st.steps||{})[l.n]||{}).explain||"").map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
     ${done&&next?`<div><button type="button" class="b" onclick="scPick('${c.slug}',${next.pos})">Open lesson ${next.pos}: ${esc(next.title)}</button></div>`:""}
     ${SC.scene?scScene(c):s.improve?scExercise(l,[s.improve],d,{},done?"Check the extra challenge":"Check my improvement"):!done?`<div><button type="button" class="b" onclick="SC.ex=null;scStep(2)">Go to the exercises</button></div>`:""}
     ${done&&!next&&c.enabled!==false&&c.lessons.every(x=>scLessonDone(x,d))?certBox(c):""}`;

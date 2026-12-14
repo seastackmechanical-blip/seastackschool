@@ -131,7 +131,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-14y";
+const ENGINE = "2026-12-14z";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -317,7 +317,7 @@ ${outline}
 CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 ${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
-${doing}Exercises (id, task, criteria):
+${doing}${/\b(?:i am|i'm|im) lost\b|\bconfus|\bsimpler\b|\b(?:do not|don't|did not|didn't) (?:get|understand|follow)\b/i.test(text) ? `THE LEARNER DOES NOT FOLLOW NOW. Choose ONE everyday story that is not about this lesson's subject and was not used before. The board shows only that story (kind "steps" or "compare", at most 4 rows), with the same things as your words. No summary of the lesson, no list of rules, and nothing that answers an exercise below. Then one easy question about the story whose answer is not on the board and not in your words.\n` : ""}Exercises (id, task, criteria):
 ${exercises.filter((e) => !e.extra || Number(body.step) === 4 || text.startsWith(`Exercise ${e.id}.`)).map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`);
 
