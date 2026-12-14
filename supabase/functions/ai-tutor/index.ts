@@ -131,7 +131,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-14v";
+const ENGINE = "2026-12-14w";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -348,14 +348,18 @@ ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "
     try { parsed = JSON.parse(t && t.type === "text" ? t.text : "{}"); } catch (_e) { /* cut off: fall through */ }
     const reply = (parsed.reply || "").trim() || "Sorry, I lost my train of thought. Could you say that again?";
     const unsafe = unsafeReply(reply);
+    // staff tests only: keep what the lock stopped, so a person can tell a good stop from a false alarm. Never for learners.
+    const stopped = (where: string, words: unknown) => { if (new URL(req.url).pathname.includes("ai-tutor-next")) console.warn("lock stopped", where, b.message, JSON.stringify(words).slice(0, 1500)); };
     if (parsed.concern || unsafe) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
+    if (unsafe) stopped("words", reply);
     if (unsafe) return await finish(SAFE_REPLY, true, null, res.model, res.usage);       // the forbidden words are not shown; a person reads the chat
     const lessonChat = b.kind !== "question";
     const check = lessonChat ? cleanCheck(parsed.check, exercises, text.replace(/^Exercise \w+\. My answer:\n/, "")) : null;
     let board = check ? null : cleanBoard(parsed.board);
     // the same lock for the board and the marking tip: they are taken out, the lesson goes on, a person reads the chat
     const badBoard = unsafeBoard(board), badTip = !!check && unsafeReply(check.tip);
-    if (badBoard) board = null;
+    if (badBoard) { stopped("board", board); board = null; }
+    if (badTip) stopped("tip", check.tip);
     if (badTip) check.tip = "";
     if (badBoard || badTip) await db.rpc("tutor_flag", { p_message: b.message, p_conv: conv });
     if (parsed.board && !check && !board) console.error("board dropped", JSON.stringify(parsed.board).slice(0, 400));
