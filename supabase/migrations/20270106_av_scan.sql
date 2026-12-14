@@ -108,7 +108,7 @@ begin
   if not public.is_boss() then raise exception 'Only the admin boss changes the scanning settings' using errcode = '42501'; end if;
   if char_length(btrim(coalesce(p_reason, ''))) < 3 then raise exception 'Give a reason for the change'; end if;
   select to_jsonb(l) into old from public.lesson_limits l limit 1;
-  update public.lesson_limits set av_required = p_required, av_max_db_age_days = p_max_db_age_days, av_timeout_seconds = p_timeout_seconds, av_max_tries = p_max_tries, av_batch = p_batch;
+  update public.lesson_limits set av_required = p_required, av_max_db_age_days = p_max_db_age_days, av_timeout_seconds = p_timeout_seconds, av_max_tries = p_max_tries, av_batch = p_batch where one;
   perform public.audit('av_settings', 'lesson_file', 'settings', 'Virus scanning', p_reason, jsonb_build_object('before', old, 'after', (select to_jsonb(l) from public.lesson_limits l limit 1)));
 end $$;
 create function public.av_scanner_save(p_id uuid, p_name text, p_public_key text, p_active boolean, p_reason text) returns uuid language plpgsql security definer set search_path to '' as $$

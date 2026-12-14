@@ -148,7 +148,7 @@ begin
   if not public.is_boss() then raise exception 'Only the admin boss changes the limits' using errcode = '42501'; end if;
   if char_length(btrim(coalesce(p_reason, ''))) < 3 then raise exception 'Give a reason for the change'; end if;
   select to_jsonb(l) - 'one' into old from public.lesson_limits l;
-  update public.lesson_limits set file_bytes = round(p_file_mb * 1048576), files = p_files, teacher_bytes = round(p_teacher_mb * 1048576), link_seconds = p_link_seconds;
+  update public.lesson_limits set file_bytes = round(p_file_mb * 1048576), files = p_files, teacher_bytes = round(p_teacher_mb * 1048576), link_seconds = p_link_seconds where one;
   update storage.buckets set file_size_limit = round(p_file_mb * 1048576) where id = 'lesson-files';
   perform public.audit('file_limits', 'lesson_file', 'limits', 'Lesson file limits', p_reason, jsonb_build_object('before', old, 'after', (select to_jsonb(l) - 'one' from public.lesson_limits l)));
 end $$;
