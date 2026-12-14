@@ -6,7 +6,7 @@ const sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY) : null
 const A = {user:null, teacher:null, admin:false, classes:[], rows:null, mode:"signin", msg:"", err:"", recovery:false, filter:"pending", removing:null,
   learner:null, children:[], lrows:null, kind:"student", adminTab:"teachers", removingChild:null,
   bookings:[], links:{}, addresses:{}, cancelling:null, brows:null, bfilter:"upcoming",
-  ready:false, visits:null, vdays:30, vloading:false,
+  ready:false, loading:false, full:false, got:"", loadErr:false, slow:false, myReviews:[], visits:null, vdays:30, vloading:false,
   aff:null, adash:null, arows:null, afilter:"pending",
   schools:[], school:null, schoolPriv:null, members:[], mclasses:[], docs:[], mySchool:null,
   srows:null, sfilter:"pending", sdocs:{}, removingDoc:null, removingMember:null, leaving:false,
@@ -111,22 +111,30 @@ const slugify = (s,id) => (String(s||"").normalize("NFKD").replace(/[̀-ͯ]/g,""
 /* ---------- data ---------- */
 async function loadPublic(){
   if(!sb) return;
-  const [t,c,n,sch,rv,cx] = await Promise.all([sb.from("teachers").select("*").eq("status","approved"), sb.from("classes").select("*"), sb.rpc("session_counts"), sb.from("schools").select("*").eq("status","approved").order("name"), sb.from("reviews").select("*").order("updated_at",{ascending:false}), sb.from("class_cancellations").select("class_id,starts_at").gt("starts_at", new Date().toISOString())]);
+  // Only these columns can be read by the public: the database refuses the others (20270120).
+  const [t,c,n,sch,rv,cx,sj,ps,pt,qv,lv] = await Promise.all([
+    sb.from("teachers").select("id,full_name,city,timezone,years_experience,languages,intro,experience,created_at,school_id,identity_checked_at,headline,country,education,subjects,teaches,photo").eq("status","approved"),
+    sb.from("classes").select("id,teacher_id,title,subject,language,type,price,capacity,level,age_min,age_max,days,start_time,duration_min,mode,place_city,review_status,trial_minutes,trial_price,open_hours"),
+    sb.rpc("session_counts"),
+    sb.from("schools").select("id,name,country,city,website,about,school_type,founded_year,accreditation").eq("status","approved").order("name"),
+    sb.from("reviews").select("id,teacher_id,author,stars,body,hidden,updated_at").order("updated_at",{ascending:false}),
+    sb.from("class_cancellations").select("class_id,starts_at").gt("starts_at", new Date().toISOString()),
+    sb.from("subjects").select("name,sort,active").order("sort").order("name"),
+    sb.from("payment_settings").select("enabled,fee_percent,refund_hours,paused,pause_note").maybeSingle(),
+    sb.rpc("payable_teachers"),
+    // only qualifications the admin has verified against a document are public
+    sb.from("teacher_qualifications").select("id,teacher_id,title,issuer,year,verified_at,school_verified_at").or("verified_at.not.is.null,school_verified_at.not.is.null").order("created_at"),
+    sb.rpc("teacher_levels")]);
   if(t.error || c.error) return;
   A.schools = sch.data || []; A.reviews = rv.data || [];
-  const sj = await sb.from("subjects").select("name,sort,active").order("sort").order("name");
   window.SUBJ_LIST = (sj.data||[]).filter(s=>s.active).map(s=>s.name);
-  const ps = await sb.from("payment_settings").select("enabled,fee_percent,refund_hours,paused,pause_note").maybeSingle(), pt = await sb.rpc("payable_teachers");
   if(ps.data){ PAY.enabled=!!ps.data.enabled; PAY.fee=ps.data.fee_percent; PAY.hours=ps.data.refund_hours; PAY.paused=!!ps.data.paused; PAY.pauseNote=ps.data.pause_note||"" }
   PAY.payable = new Set((pt.data||[]).map(x=>typeof x==="string" ? x : x.payable_teachers));
   for(const k in BOOKED) delete BOOKED[k];
   (n.data||[]).forEach(x=>{ BOOKED[x.class_id+"@"+Date.parse(x.starts_at)] = +x.booked });
   for(const k in CANCELLED) delete CANCELLED[k];
   (cx.data||[]).forEach(x=>{ CANCELLED[x.class_id+"@"+Date.parse(x.starts_at)] = true });
-  // only qualifications the admin has verified against a document are public
-  const qv = await sb.from("teacher_qualifications").select("id,teacher_id,title,issuer,year,verified_at,school_verified_at").or("verified_at.not.is.null,school_verified_at.not.is.null").order("created_at");
   const QV = {}; (qv.data||[]).forEach(q=>{ (QV[q.teacher_id] = QV[q.teacher_id] || []).push(q) });
-  const lv = await sb.rpc("teacher_levels");
   const LV = {}; (lv.data||[]).forEach(x=>{ LV[x.teacher_id]=x });
   // Clear and refill in one go, with nothing awaited in between: two loads running at once must not both add the same teachers.
   for(const arr of [TEACHERS,CLASSES]) for(let i=arr.length-1;i>=0;i--) if(arr[i].real) arr.splice(i,1);
@@ -148,47 +156,47 @@ function payChrome(){
   rb.hidden = !demos && PAY.enabled;
   if(PAY.paused){ rb.textContent = "BOOKING IS PAUSED FOR A SHORT TIME" + (PAY.pauseNote ? " / " + PAY.pauseNote.toUpperCase() : ""); rb.hidden = false }
 }
-async function loadMe(){
-  const {data:{session}} = await sb.auth.getSession();
-  A.user = session?.user || null; A.teacher=null; A.admin=false; A.staff=null; A.staffer=false; A.boss=false; A.classes=[]; A.rows=null; A.learner=null; A.children=[]; A.lrows=null; A.bookings=[]; A.links={}; A.addresses={}; A.brows=null; A.aff=null; A.adash=null; A.arows=null;
-  A.contacts=[]; A.quals=[]; A.alerts=[]; A.alertEmail=true;
-  A.school=null; A.schoolPriv=null; A.members=[]; A.mclasses=[]; A.docs=[]; A.mySchool=null; A.srows=null; A.sdocs={};
-  if(!A.user) return;
-  const [t,adm,c,l,k,b,ln,af,sc,sp] = await Promise.all([
-    sb.from("teachers").select("*").eq("id",A.user.id).maybeSingle(),
-    sb.rpc("staff_state"),
-    sb.from("classes").select("*").eq("teacher_id",A.user.id).order("created_at"),
-    sb.from("learners").select("*").eq("id",A.user.id).maybeSingle(),
-    sb.from("children").select("*").eq("parent_id",A.user.id).order("created_at"),
-    sb.from("bookings").select("*").order("starts_at"),
-    sb.from("class_links").select("*"),
-    sb.from("affiliates").select("*").eq("id",A.user.id).maybeSingle(),
-    sb.from("schools").select("*").eq("id",A.user.id).maybeSingle(),
-    sb.from("school_private").select("*").eq("id",A.user.id).maybeSingle()]);
-  A.teacher = t.data || null; A.staff = adm.data || null; A.admin = !!(A.staff && A.staff.ok); A.staffer = !!(A.staff && A.staff.role); A.boss = A.admin && A.staff.role==="boss"; A.classes = c.data || [];
-  A.learner = l.data || null; A.children = k.data || [];
-  A.bookings = b.data || []; (ln.data||[]).forEach(x=>{ if(x.url) A.links[x.class_id]=x.url; if(x.address) A.addresses[x.class_id]=x.address });
-  A.aff = af.data || null;
-  if(A.aff){ const d = await sb.rpc("my_affiliate_dashboard"); A.adash = d.error ? null : d.data }
-  A.school = sc.data || null; A.schoolPriv = sp.data || null;
-  if(A.school) await loadSchoolExtras();
-  if(A.teacher && A.teacher.status!=="approved"){ const n = await sb.rpc("my_teacher_note"); A.tnote = n.error ? null : n.data } else A.tnote=null;
-  if(A.teacher && A.teacher.school_id){ const r = await sb.from("schools").select("id,name,status").eq("id",A.teacher.school_id).maybeSingle(); A.mySchool = r.data || null }
-  A.tdocs = A.teacher ? await listDocs(A.user.id, "teacher-docs") : [];
-  A.quals = [];
-  if(A.teacher){ const q = await sb.from("teacher_qualifications").select("*").eq("teacher_id",A.user.id).order("created_at"); A.quals = q.data || [] }
-  A.notes = {};
-  if(A.teacher){ const nt = await sb.rpc("my_class_attendees"); (nt.data||[]).forEach(x=>{ A.notes[x.booking_id]=x }) }
-  if(A.teacher || A.learner){ const mc = await sb.rpc("my_message_contacts"); A.contacts = mc.data || [] }
-  await loadAlerts();
-  const np = await sb.from("notification_prefs").select("email").eq("user_id",A.user.id).maybeSingle(); A.alertEmail = !np.data || np.data.email !== false;
-  A.payout=null; A.pays=[]; A.payWait=null;
-  if(A.teacher){ const pw = await sb.from("payout_waitlist").select("country").eq("teacher_id",A.user.id).maybeSingle(); A.payWait = pw.data ? pw.data.country : null }
-  if(A.teacher){ const po = await sb.from("teacher_payouts").select("*").eq("teacher_id",A.user.id).maybeSingle(); A.payout = po.data || null }
-  if(A.school){ const po = await sb.from("school_payouts").select("*").eq("school_id",A.user.id).maybeSingle(); A.payout = po.data || null }
-  if(A.teacher || A.learner || A.school){ const py = await sb.from("payments").select("id,booking_id,learner_id,teacher_id,school_id,starts_at,attendee_name,title,amount_cents,fee_cents,status,refund_reason,refund_hours,created_at").order("created_at",{ascending:false}).limit(300); A.pays = py.data || [] }
+function clearMe(){
+  Object.assign(A,{user:null,teacher:null,admin:false,staff:null,staffer:false,boss:false,classes:[],rows:null,learner:null,children:[],lrows:null,bookings:[],links:{},addresses:{},brows:null,aff:null,adash:null,arows:null,
+    contacts:[],quals:[],alerts:[],alertEmail:true,school:null,schoolPriv:null,members:[],mclasses:[],mreviews:[],mquals:[],smsgs:[],docs:[],mySchool:null,srows:null,sdocs:{},tdocs:[],notes:{},tnote:null,payout:null,pays:[],payWait:null,myReviews:[],
+    apays:[],staffRows:[],aquals:[],got:"",full:false,loadErr:false});
+}
+// First the essentials (who you are, your profile, your lessons), in one round; `early` is called as soon as they are here.
+// Then the other lists, all at the same time. The database decides what this person may read, in every one of them.
+async function loadMe(early){
+  const {data:{session}} = await sb.auth.getSession(), u = session?.user || null;
+  if((A.user?.id||"") !== (u?.id||"")) clearMe();
+  if(!u) return clearMe();
+  A.user = u; const same = () => A.user && A.user.id===u.id;
+  const [me,b,ln] = await Promise.all([sb.rpc("my_account"), sb.from("bookings").select("*").order("starts_at"), sb.from("class_links").select("*")]);
+  if(!same()) return;                                            // somebody else signed in, or out, in the meantime
+  if(me.error || b.error || !me.data){ A.loadErr = !A.got; return }   // never show "no profile" because of a bad connection
+  const d = me.data;
+  A.teacher = d.teacher || null; A.staff = d.staff || null; A.admin = !!(A.staff && A.staff.ok); A.staffer = !!(A.staff && A.staff.role); A.boss = A.admin && A.staff.role==="boss"; A.classes = d.classes || [];
+  A.learner = d.learner || null; A.children = d.children || []; A.quals = d.quals || []; A.myReviews = d.reviews || [];
+  A.bookings = b.data || []; A.links = {}; A.addresses = {}; (ln.data||[]).forEach(x=>{ if(x.url) A.links[x.class_id]=x.url; if(x.address) A.addresses[x.class_id]=x.address });
+  A.aff = d.affiliate || null; A.school = d.school || null; A.schoolPriv = d.school_private || null;
+  A.got = u.id; A.loadErr = false;
   syncLearner();
-  if(A.admin) await loadAdmin();
+  if(early) early();
+  const T=A.teacher, S=A.school, person=T||A.learner, none=Promise.resolve({data:null});
+  const [ad,tn,ms,td,nt,mc,np,pw,po,py] = await Promise.all([
+    A.aff ? sb.rpc("my_affiliate_dashboard") : none,
+    T && T.status!=="approved" ? sb.rpc("my_teacher_note") : none,
+    T && T.school_id ? sb.from("schools").select("id,name,status").eq("id",T.school_id).maybeSingle() : none,
+    T ? listDocs(u.id, "teacher-docs") : [],
+    T ? sb.rpc("my_class_attendees") : none,
+    person ? sb.rpc("my_message_contacts") : none,
+    sb.from("notification_prefs").select("email").eq("user_id",u.id).maybeSingle(),
+    T ? sb.from("payout_waitlist").select("country").eq("teacher_id",u.id).maybeSingle() : none,
+    T ? sb.from("teacher_payouts").select("*").eq("teacher_id",u.id).maybeSingle() : S ? sb.from("school_payouts").select("*").eq("school_id",u.id).maybeSingle() : none,
+    person || S ? sb.from("payments").select("id,booking_id,learner_id,teacher_id,school_id,starts_at,attendee_name,title,amount_cents,fee_cents,status,refund_reason,refund_hours,created_at").order("created_at",{ascending:false}).limit(300) : none,
+    loadAlerts(), S ? loadSchoolExtras() : null, A.admin ? loadAdmin() : null]);
+  if(!same()) return;
+  A.adash = ad.error ? null : ad.data; A.tnote = tn.error ? null : tn.data; A.mySchool = ms.data || null; A.tdocs = td;
+  A.notes = {}; (nt.data||[]).forEach(x=>{ A.notes[x.booking_id]=x }); A.contacts = mc.data || [];
+  A.alertEmail = !np.data || np.data.email !== false; A.payWait = pw.data ? pw.data.country : null; A.payout = po.data || null; A.pays = py.data || [];
+  A.full = true;
 }
 // A signed-in student or parent books as themselves; a parent's children come from their account.
 function syncLearner(){
@@ -202,35 +210,58 @@ function syncLearner(){
   if(A.learner.role==="parent") S.children = A.children.map(k=>({id:k.id,name:k.first_name,age:k.age}));
 }
 async function loadAdmin(){
-  const [r,l,b,f] = await Promise.all([sb.rpc("admin_list_teachers"), sb.rpc("admin_list_learners"), sb.rpc("admin_list_bookings"), sb.rpc("admin_list_affiliates")]);
-  const sr = await sb.rpc("admin_list_schools"); if(!sr.error) A.srows = sr.data;
-  const aq = await sb.from("teacher_qualifications").select("*").order("created_at"); A.aquals = aq.data || [];
   // payments and staff belong to the admin boss; an admin never asks for them
-  A.apays = []; A.staffRows = [];
-  if(A.boss){ const ap = await sb.rpc("admin_list_payments"); A.apays = ap.data || []; const st = await sb.rpc("boss_list_staff"); A.staffRows = st.data || [] }
-  const ex = await sb.rpc("staff_extras"); A.bx = {}; A.rx = {};
+  const none=Promise.resolve({data:null});
+  const [r,l,b,f,sr,aq,ap,st,ex,rq,lg,wl,rr,at,ib,cl,fc] = await Promise.all([sb.rpc("admin_list_teachers"), sb.rpc("admin_list_learners"), sb.rpc("admin_list_bookings"), sb.rpc("admin_list_affiliates"),
+    sb.rpc("admin_list_schools"), sb.rpc("staff_qualifications"), A.boss ? sb.rpc("admin_list_payments") : none, A.boss ? sb.rpc("boss_list_staff") : none, sb.rpc("staff_extras"), sb.rpc("staff_list_requests"),
+    sb.rpc("staff_list_audit",{p_limit:300}), sb.from("payout_waitlist").select("country"), sb.rpc("admin_list_reviews"), sb.rpc("admin_attention"), sb.rpc("admin_inbox"), sb.rpc("admin_list_classes"), sb.rpc("staff_filter_config")]);
+  if(!sr.error) A.srows = sr.data;
+  A.aquals = aq.data || []; A.apays = ap.data || []; A.staffRows = st.data || [];
+  A.bx = {}; A.rx = {};
   if(!ex.error && ex.data){ (ex.data.bookings||[]).forEach(x=>{ A.bx[x.id]=x }); (ex.data.reports||[]).forEach(x=>{ A.rx[x.id]=x }) }
-  const rq = await sb.rpc("staff_list_requests"); A.reqs = rq.error ? [] : (rq.data || []);
-  const lg = await sb.rpc("staff_list_audit",{p_limit:300}); A.log = lg.error ? [] : (lg.data || []);
-  const wl = await sb.from("payout_waitlist").select("country"); A.await = wl.data || [];
-  const rr = await sb.rpc("admin_list_reviews"); if(!rr.error) A.rrows = rr.data;
-  const at = await sb.rpc("admin_attention"); if(!at.error) A.attn = at.data;
-  const ib = await sb.rpc("admin_inbox"); if(!ib.error) A.inbox = ib.data;
-  const cl = await sb.rpc("admin_list_classes"); A.crows = cl.error ? [] : (cl.data || []);
-  const fc = await sb.rpc("staff_filter_config"); A.fcfg = fc.error ? {subjects:[],terms:[]} : fc.data;
+  A.reqs = rq.error ? [] : (rq.data || []); A.log = lg.error ? [] : (lg.data || []); A.await = wl.data || [];
+  if(!rr.error) A.rrows = rr.data; if(!at.error) A.attn = at.data; if(!ib.error) A.inbox = ib.data;
+  A.crows = cl.error ? [] : (cl.data || []); A.fcfg = fc.error ? {subjects:[],terms:[]} : fc.data;
   if(r.error || l.error || b.error || f.error) toast((r.error||l.error||b.error||f.error).message); else { A.rows = r.data; A.lrows = l.data; A.brows = b.data; A.arows = f.data }
 }
-async function refresh(){ await loadMe(); await loadPublic(); chrome(); A.ready=true; render() }
+// After a change was saved: the person's own records and the public lists again, together.
+async function reload(){ await Promise.all([loadMe(), loadPublic()]) }
+// Is somebody signed in on this device? Known at once, before the server answers, so the sign-in form is never shown by mistake.
+function savedSession(){ try{ return Object.keys(localStorage).some(k=>/^sb-.+-auth-token$/.test(k)) || /access_token=/.test(location.hash) || /[?&]code=/.test(location.search) }catch(e){ return false } }
+let REFRESHING=null;
+function refresh(){ return REFRESHING = REFRESHING || refreshNow().finally(()=>{ REFRESHING=null }) }
+async function refreshNow(){
+  A.loading = !A.got && (!!A.user || savedSession()); A.slow=false;
+  const slow=setTimeout(()=>{ A.slow=true; if(!A.got || !A.full) render() }, 10000), pub=loadPublic().catch(()=>{});
+  if(A.loading){ chrome(); render() }
+  const ready = () => { A.loading=false; chrome(); goHome(); pub.then(()=>{ A.ready=true; if(A.user && !A.full) render() }); render() };
+  try{ await loadMe(ready) }catch(e){ A.loadErr = !A.got }
+  clearTimeout(slow); A.loading=false; await pub; A.ready=true; chrome(); goHome(); render();
+}
+// Right after signing in (or opening the site signed in), the person's own page.
+function goHome(){
+  if(!A.goHome || !A.got) return; A.goHome=false;
+  if(["","account","studio","partner","myschool"].includes(routeName()) || /access_token=/.test(location.hash)) location.hash = A.teacher ? "#/studio" : A.staffer ? "#/admin" : A.aff ? "#/partner" : A.school ? "#/myschool" : "#/account";
+}
+// Pages that belong to an account wait for it; the second list also needs the rest of the records. Everything public stays usable.
+const OWN_PAGES=["account","learning","studio","admin","partner","myschool","messages","alerts","tutor"], FULL_PAGES=["studio","admin","partner","myschool","messages","alerts"];
+function accountWait(r){
+  if(!sb || A.recovery || !OWN_PAGES.includes(r)) return "";
+  const box=(h,t,b)=>`<div class="wrap page"><div class="box acctwait" role="status"><h1>${h}</h1><p class="muted">${t}</p>${b}</div></div>`, again=`<button class="btn sm" onclick="location.reload()">Try again</button>`;
+  if(A.loadErr) return box("Your account could not be loaded","You may still be signed in. Check your connection and try again.",again+` <button class="btn ghost sm" onclick="signOut()">Sign out</button>`);
+  if(!(A.loading || (A.user && !A.got) || (A.user && !A.full && FULL_PAGES.includes(r)))) return "";
+  return box("Loading your account", A.slow?"This is taking longer than usual. Your connection may be slow.":"One moment, please.", A.slow?again:`<span class="spin" aria-hidden="true"></span>`);
+}
 
 /* ---------- header ---------- */
 function chrome(){
   let a = $("#acct");
   if(!a){ a=document.createElement("a"); a.id="acct"; a.className="btn sm ghost"; $(".top .wrap").appendChild(a) }
   a.href = !A.user ? "#/account" : A.teacher ? "#/studio" : A.staffer ? "#/admin" : A.aff ? "#/partner" : A.school ? "#/myschool" : "#/account";
-  a.textContent = !A.user ? "Sign in" : A.teacher ? "My teacher account" : A.staffer ? "Admin" : A.aff ? "Affiliate dashboard" : A.school ? "My school" : "My account";
+  a.textContent = A.loading || A.loadErr ? "My account" : !A.user ? "Sign in" : A.teacher ? "My teacher account" : A.staffer ? "Admin" : A.aff ? "Affiliate dashboard" : A.school ? "My school" : "My account";
   let sl = $("#navschools");
   if(!sl && SHOW_SCHOOLS_MENU){ sl=document.createElement("a"); sl.id="navschools"; sl.href="#/schools"; sl.dataset.r="schools"; sl.textContent="Schools"; const nav=$("nav.main"); nav.insertBefore(sl, nav.querySelector('[data-r="help"]')) }
-  a.onclick = A.user ? null : () => { A.mode="signin"; A.err=""; A.msg="" };
+  a.onclick = A.user || A.loading ? null : () => { A.mode="signin"; A.err=""; A.msg="" };
   let n = $("#navadmin");
   if(A.staffer && !n){ n=document.createElement("a"); n.id="navadmin"; n.href="#/admin"; n.dataset.r="admin"; n.textContent="Manage accounts"; $("nav.main").appendChild(n) }
   if(!A.staffer && n) n.remove();
@@ -280,7 +311,7 @@ function schoolQuals(tid){
 async function schoolVerifyQual(id, yes){
   const r = await sb.rpc("school_verify_qualification",{p_id:id,p_verified:yes});
   if(r.error) return toast(r.error.message);
-  await loadSchoolExtras(); await loadPublic(); toast(yes?"Verified. It shows on the teacher's profile as verified by your school.":"School verification removed"); render();
+  await Promise.all([loadSchoolExtras(), loadPublic()]); toast(yes?"Verified. It shows on the teacher's profile as verified by your school.":"School verification removed"); render();
 }
 function schoolMsgsBox(){
   const rows=A.smsgs||[];
@@ -355,7 +386,7 @@ async function saveSchoolClass(f){
   }
   const r = x ? await sb.from("classes").update(row).eq("id",x.id).select("id").maybeSingle() : await sb.from("classes").insert(row).select("id").maybeSingle();
   if(r.error || !r.data) return toast(r.error?.message || "The class could not be saved");
-  A.sEditing=null; await loadSchoolExtras(); await loadPublic(); toast(savedWords((A.mclasses.find(c=>c.id===r.data.id)||{}).review_status, x?"Class updated":"Class created")); render();
+  A.sEditing=null; await Promise.all([loadSchoolExtras(), loadPublic()]); toast(savedWords((A.mclasses.find(c=>c.id===r.data.id)||{}).review_status, x?"Class updated":"Class created")); render();
 }
 async function removeSchoolClass(id){
   if(A.sRemoving!==id){ A.sRemoving=id; render(); return }
@@ -363,7 +394,7 @@ async function removeSchoolClass(id){
   const r = await sb.from("classes").delete().eq("id",id);
   if(r.error){ toast(r.error.message); render(); return }
   if(A.sEditing===id) A.sEditing=null;
-  await loadSchoolExtras(); await loadPublic(); toast("Class removed"); render();
+  await Promise.all([loadSchoolExtras(), loadPublic()]); toast("Class removed"); render();
 }
 
 /* ---------- alerts: what happened on your account. The same alerts are emailed unless email is switched off ---------- */
@@ -545,7 +576,7 @@ async function decideRequest(id, yes){
   const r = await sb.rpc("boss_decide_request",{p_id:id,p_approve:yes,p_note:note});
   if(r.error){ toast(r.error.message); render(); return }
   if(yes && q.kind!=="school_approve"){ try{ await sb.functions.invoke("stripe-refunds",{body:{}}) }catch(e){} }
-  await loadAdmin(); await loadPublic(); toast(yes?"Approved and carried out":"Refused"); render();
+  await Promise.all([loadAdmin(), loadPublic()]); toast(yes?"Approved and carried out":"Refused"); render();
 }
 
 // Emergency stop: any staff member can pause new bookings; only the boss starts them again.
@@ -554,13 +585,13 @@ async function pauseNow(){
   if(why.length<5) return toast("Write why booking should be paused");
   const r = await sb.rpc("staff_pause_bookings",{p_reason:why});
   if(r.error) return toast(r.error.message);
-  await loadPublic(); await loadAdmin(); toast("New bookings are paused. The admin boss has been told."); render();
+  await Promise.all([loadPublic(), loadAdmin()]); toast("New bookings are paused. The admin boss has been told."); render();
 }
 async function setPaused(on){
   const el=$("#set-pause-note"), note=el?el.value.trim():"";
   const r = await sb.rpc("boss_set_settings",{p_paused:on,p_pause_note:on?(note||null):null});
   if(r.error) return toast(r.error.message);
-  await loadPublic(); await loadAdmin(); toast(on?"New bookings are paused":"Bookings are open again"); render();
+  await Promise.all([loadPublic(), loadAdmin()]); toast(on?"New bookings are paused":"Bookings are open again"); render();
 }
 async function saveRules(){
   const fee=parseInt($("#set-fee").value,10), hours=parseInt($("#set-hours").value,10);
@@ -571,7 +602,7 @@ async function saveRules(){
   A.rules=null;
   const r = await sb.rpc("boss_set_settings",{p_fee_percent:fee,p_refund_hours:hours});
   if(r.error) return toast(r.error.message);
-  await loadPublic(); await loadAdmin(); toast("Saved. The new rules apply to lessons booked from now on."); render();
+  await Promise.all([loadPublic(), loadAdmin()]); toast("Saved. The new rules apply to lessons booked from now on."); render();
 }
 function bossSettingsBox(){
   const d=A.rules||{fee:PAY.fee,hours:PAY.hours};
@@ -707,9 +738,9 @@ async function reviewClass(id, ok){
   if(!ok && note.length<5) return toast("Write the reason first. The teacher is shown it.");
   const r = await sb.rpc("staff_review_class",{p_id:id,p_approve:ok,p_note:note||null});
   if(r.error) return toast(r.error.message);
-  await loadAdmin(); await loadPublic(); toast(ok?"Class approved. It is public now.":"Class hidden. The teacher has been told why."); render();
+  await Promise.all([loadAdmin(), loadPublic()]); toast(ok?"Class approved. It is public now.":"Class hidden. The teacher has been told why."); render();
 }
-async function filterDone(r, msg){ if(r.error) return toast(r.error.message); await loadAdmin(); await loadPublic(); toast(msg); render() }
+async function filterDone(r, msg){ if(r.error) return toast(r.error.message); await Promise.all([loadAdmin(), loadPublic()]); toast(msg); render() }
 async function addSubject(){ const v=$("#sub-new").value.trim(); if(v.length<2) return toast("Type the subject name"); await filterDone(await sb.rpc("staff_set_subject",{p_name:v,p_active:true}), "Subject added") }
 async function setSubject(i, on){ const s=((A.fcfg||{}).subjects||[])[i]; if(!s) return; await filterDone(await sb.rpc("staff_set_subject",{p_name:s.name,p_active:on}), on?"Subject restored":"Subject retired") }
 async function addTerm(){ const v=$("#term-new").value.trim(); if(v.length<2) return toast("Type the word or phrase"); await filterDone(await sb.rpc("staff_set_blocked_term",{p_term:v,p_on:true}), "Added. New and edited classes are checked against it.") }
@@ -763,6 +794,11 @@ const ISO2 = "AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA 
 function countryNames(){
   try{ const d=new Intl.DisplayNames(["en"],{type:"region"}); return ISO2.split(" ").map(c=>d.of(c)).filter(Boolean).sort((x,y)=>x.localeCompare(y)) }catch(e){ return [] }
 }
+// The country a person lives in (not their nationality), or the country a school works in. Always from the list. An older answer that is not on the list is kept until the person chooses.
+function countrySelect(id, cur, first, req){
+  const all=countryNames(), c=String(cur||"").trim(), hit=all.find(n=>n.toLowerCase()===c.toLowerCase())||"";
+  return `<select name="country" id="${id}" autocomplete="country-name" ${req?"required":""}><option value="">${first||"Choose a country"}</option>${c && !hit?`<option value="${esc(c)}" selected>${esc(c)} (please choose from the list)</option>`:""}${all.map(n=>`<option value="${esc(n)}" ${n===hit?"selected":""}>${esc(n)}</option>`).join("")}</select>`;
+}
 // Called after every screen is drawn: tells the browser what each field is, so its own autofill can offer saved details,
 // gives country fields a pick-list, and marks the fields that get place suggestions.
 function fieldHints(){
@@ -770,7 +806,7 @@ function fieldHints(){
   const set=(sel,attrs)=>document.querySelectorAll(sel).forEach(el=>{ for(const k in attrs) el.setAttribute(k,attrs[k]) });
   set("#pf-name,#ac-name,#af-name",{autocomplete:"name"});
   set("#pf-city,#ac-city,#sc-city",{autocomplete:"address-level2","data-place":"city"});
-  set("#pf-country,#ac-country,#sc-country,#af-country",{autocomplete:"country-name",list:"countrylist"});
+  set("#af-country",{autocomplete:"country-name",list:"countrylist"});
   set("#sc-name",{autocomplete:"organization"});
   set("#nc-place,#ed-place",{autocomplete:"off","data-place":"city"});
   set("#nc-address",{autocomplete:"street-address","data-place":"address"});
@@ -813,7 +849,7 @@ function placePick(i){
   const it=PLACE.items[i], input=PLACE.input; if(!it || !input) return;
   input.value=it.value;
   const c=input.form && input.form.querySelector("[name=country]");
-  if(c && c!==input && it.country) c.value=it.country;
+  if(c && c!==input && it.country && (c.tagName!=="SELECT" || [...c.options].some(o=>o.value===it.country))) c.value=it.country;
   placeClose();
 }
 document.addEventListener("input",e=>{ const t=e.target; if(!t.dataset || !t.dataset.place) return; clearTimeout(PLACE.timer); PLACE.timer=setTimeout(()=>placeSearch(t),300) });
@@ -882,7 +918,7 @@ async function payConnect(){
 }
 async function payStatus(say){
   const r = await sb.functions.invoke("stripe-connect",{body:{action:"status"}}), d=r.data||{};
-  await loadMe(); await loadPublic();
+  await reload();
   if(say) toast(d.charges_enabled ? "You can take paid bookings" : d.connected ? "Stripe still needs some details from you" : d.message || "Not connected to Stripe yet");
   render();
 }
@@ -942,7 +978,7 @@ async function adminRefund(id){
   q.delete("paid"); q.delete("stripe");
   history.replaceState(null,"",location.pathname+(q.toString()?"?"+q:"")+location.hash);
   setTimeout(()=>{
-    if(paid==="1"){ toast("Payment received. Your lesson is being booked."); [2500,8000].forEach(ms=>setTimeout(async()=>{ await loadMe(); await loadPublic(); render();
+    if(paid==="1"){ toast("Payment received. Your lesson is being booked."); [2500,8000].forEach(ms=>setTimeout(async()=>{ await reload(); render();
       // a paid lesson is booked by the server, so the booking email is asked for here (it is only ever sent once)
       if(A.user) A.bookings.filter(b=>b.learner_id===A.user.id && b.status==="booked" && Date.now()-Date.parse(b.created_at)<15*6e4).forEach(b=>notifyBooking(b.id,"booked")) },ms)) }
     else if(paid==="0") toast("Payment cancelled. Nothing was charged.");
@@ -980,19 +1016,19 @@ async function uploadPhoto(){
   const name="photo-"+Date.now()+".jpg", store=sb.storage.from("teacher-photos"), old=A.teacher.photo;
   const up = await store.upload(A.user.id+"/"+name, blob, {contentType:"image/jpeg"});
   if(up.error){ toast(up.error.message); render(); return }
-  const r = await sb.from("teachers").update({photo:name}).eq("id",A.user.id).select().maybeSingle();
+  const r = await sb.from("teachers").update({photo:name}).eq("id",A.user.id).select("id").maybeSingle();
   if(r.error || !r.data){ await store.remove([A.user.id+"/"+name]); toast(r.error?.message || "The photo could not be saved"); render(); return }
   if(old) await store.remove([A.user.id+"/"+old]);
-  A.teacher=r.data; await loadPublic(); toast("Photo saved"); render();
+  await reload(); toast("Photo saved"); render();
 }
 async function dropPhoto(){
   if(!A.removingPhoto){ A.removingPhoto=true; render(); return }
   A.removingPhoto=false;
   const old=A.teacher.photo;
-  const r = await sb.from("teachers").update({photo:""}).eq("id",A.user.id).select().maybeSingle();
+  const r = await sb.from("teachers").update({photo:""}).eq("id",A.user.id).select("id").maybeSingle();
   if(r.error || !r.data) return toast(r.error?.message || "The photo could not be removed");
   if(old) await sb.storage.from("teacher-photos").remove([A.user.id+"/"+old]);
-  A.teacher=r.data; await loadPublic(); toast("Photo removed"); render();
+  await reload(); toast("Photo removed"); render();
 }
 async function adminDropPhoto(id, file){
   if(A.removingPhotoOf!==id){ A.removingPhotoOf=id; render(); return }
@@ -1000,7 +1036,7 @@ async function adminDropPhoto(id, file){
   const r = await sb.rpc("admin_remove_teacher_photo",{p_teacher_id:id});
   if(r.error) return toast(r.error.message);
   await sb.storage.from("teacher-photos").remove([id+"/"+file]);
-  await loadAdmin(); await loadPublic(); toast("Photo removed"); render();
+  await Promise.all([loadAdmin(), loadPublic()]); toast("Photo removed"); render();
 }
 
 /* ---------- sign in / sign up ---------- */
@@ -1024,11 +1060,12 @@ function authPage(){
       ${up?`<label class="field">Full name<input name="full_name" id="au-name" required maxlength="120" autocomplete="name"></label>
       <label class="field" id="au-schoolwrap" ${A.kind==="school"?"":"hidden"}>School name<input name="school_name" id="au-school" maxlength="140"></label>
       <label class="field" id="au-codewrap" ${A.kind==="teacher"?"":"hidden"}>School code, if a school invited you (optional)<input name="school_code" id="au-code" maxlength="12" value="${esc(schoolCodeFromLink())}"></label>
+      <label class="field" id="au-countrywrap" ${A.kind==="affiliate"?"hidden":""}><span id="au-countrylabel">${countryWords()}</span>${countrySelect("au-country","",A.kind==="teacher"||A.kind==="school"?"":"I will add it later")}<span class="small muted" style="font-weight:400">Rules for lessons and payments differ between countries. You can change it later in your account.</span></label>
       <label class="field" id="au-birthwrap" ${A.kind==="student"?"":"hidden"}>Date of birth (students must be 13 or older; it can't be changed later)<input name="birth_date" id="au-birth" type="date" min="1900-01-01" max="${new Date(Date.now()-13*365.25*864e5).toISOString().slice(0,10)}"></label>
       <label class="field" id="au-pitchwrap" ${A.kind==="affiliate"?"":"hidden"}>How will you tell people about SeastackSchool? (optional)<textarea name="pitch" id="au-pitch" rows="2" maxlength="600"></textarea></label>`:""}
       <label class="field">Email<input name="email" id="au-email" type="email" required autocomplete="email"></label>
       ${fg?"":`<label class="field">Password${up?" (at least 8 characters)":""}<input name="password" id="au-pass" type="password" required minlength="${up?8:1}" autocomplete="${up?"new-password":"current-password"}"></label>`}
-      <div class="err" id="autherr">${esc(A.err)}</div>
+      <div class="err" id="autherr" role="alert">${esc(A.err)}</div>
       ${up?`<p class="small muted" style="margin:0">By creating an account you agree to the <a href="${SITE_BASE}#/terms" target="_blank" rel="noopener">Terms of Use</a> and the <a href="${SITE_BASE}#/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>`:""}
       <button class="btn" id="authbtn" style="align-self:flex-start">${up?"Create account":fg?"Send reset link":"Sign in"}</button>
     </form>
@@ -1037,27 +1074,30 @@ function authPage(){
     </p>
   </div></div>`;
 }
+const countryWords = () => A.kind==="school" ? "Country where the school works" : "Country where you live now (not your nationality)";
 function kindFields(){
   const k=A.kind, set=(id,on)=>{ const e=$(id); if(e) e.hidden=!on };
-  set("#au-schoolwrap", k==="school"); set("#au-birthwrap", k==="student"); set("#au-codewrap", k==="teacher"); set("#au-pitchwrap", k==="affiliate");
+  set("#au-schoolwrap", k==="school"); set("#au-birthwrap", k==="student"); set("#au-codewrap", k==="teacher"); set("#au-pitchwrap", k==="affiliate"); set("#au-countrywrap", k!=="affiliate");
+  const l=$("#au-countrylabel"), s=$("#au-country"); if(l) l.textContent=countryWords(); if(s) s.options[0].textContent = k==="teacher"||k==="school" ? "Choose a country" : "I will add it later";
 }
 async function authSubmit(f){
   const btn=$("#authbtn"), errEl=$("#autherr"), label=btn.textContent, email=f.email.value.trim(), back=location.origin+location.pathname;
   // Every outcome shows a message in the form, and a failed attempt keeps what was typed.
-  const fail = m => { errEl.textContent=m; btn.disabled=false; btn.textContent=label };
-  if(A.mode==="signup" && !f.full_name.value.trim()) return fail("Enter your full name.");
-  if(A.mode==="signup" && f.kind.value==="school" && !f.school_name.value.trim()) return fail("Enter your school's name.");
+  const fail = (m, name) => { errEl.textContent=m; btn.disabled=false; btn.textContent=label; f.querySelectorAll("[aria-invalid]").forEach(x=>{ x.removeAttribute("aria-invalid"); x.removeAttribute("aria-describedby") }); const el=name && f.elements[name]; if(el && el.focus){ el.setAttribute("aria-invalid","true"); el.setAttribute("aria-describedby","autherr"); el.focus() } };
+  if(A.mode==="signup" && !f.full_name.value.trim()) return fail("Enter your full name.","full_name");
+  if(A.mode==="signup" && f.kind.value==="school" && !f.school_name.value.trim()) return fail("Enter your school's name.","school_name");
+  if(A.mode==="signup" && ["teacher","school"].includes(f.kind.value) && !f.country.value) return fail(f.kind.value==="school"?"Choose the country where the school works.":"Choose the country where you live.","country");
   const born = A.mode==="signup" && f.kind.value==="student" ? f.birth_date.value : null;
-  if(A.mode==="signup" && f.kind.value==="student" && !(born && born>="1900-01-01" && dobAge(born)>=0)) return fail("Enter your date of birth (day, month and year).");
-  if(A.mode==="signup" && f.kind.value==="student" && dobAge(born)<13) return fail("Student accounts are for ages 13 and over. Ask a parent to create a parent account and add you to it.");
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Enter a valid email address, like name@example.com.");
-  if(A.mode==="signup" && f.password.value.length<8) return fail("Choose a password with at least 8 characters.");
-  if(A.mode==="signin" && !f.password.value) return fail("Enter your password.");
+  if(A.mode==="signup" && f.kind.value==="student" && !(born && born>="1900-01-01" && dobAge(born)>=0)) return fail("Enter your date of birth (day, month and year).","birth_date");
+  if(A.mode==="signup" && f.kind.value==="student" && dobAge(born)<13) return fail("Student accounts are for ages 13 and over. Ask a parent to create a parent account and add you to it.","birth_date");
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Enter a valid email address, like name@example.com.","email");
+  if(A.mode==="signup" && f.password.value.length<8) return fail("Choose a password with at least 8 characters.","password");
+  if(A.mode==="signin" && !f.password.value) return fail("Enter your password.","password");
   btn.disabled=true; btn.textContent="Please wait…"; errEl.textContent=""; A.err=""; A.msg="";
   let error=null;
   try{
     if(A.mode==="signup"){
-      const r = await sb.auth.signUp({email,password:f.password.value,options:{data:{full_name:f.full_name.value.trim(),account_type:f.kind.value,accepted_terms_at:new Date().toISOString(),ref:storedRef(),pitch:f.kind.value==="affiliate"?f.pitch.value.trim():null,school_name:f.kind.value==="school"?f.school_name.value.trim():null,school_code:f.kind.value==="teacher"?(f.school_code.value.trim()||null):null,birth_date:born||null},emailRedirectTo:back}});
+      const r = await sb.auth.signUp({email,password:f.password.value,options:{data:{full_name:f.full_name.value.trim(),account_type:f.kind.value,accepted_terms_at:new Date().toISOString(),ref:storedRef(),pitch:f.kind.value==="affiliate"?f.pitch.value.trim():null,school_name:f.kind.value==="school"?f.school_name.value.trim():null,school_code:f.kind.value==="teacher"?(f.school_code.value.trim()||null):null,birth_date:born||null,country:f.kind.value==="affiliate"?null:(f.country.value||null)},emailRedirectTo:back}});
       error=r.error;
       if(!error && !r.data.session){ A.mode="signin"; A.msg=`We sent a confirmation link to ${email}. Open it, then sign in here.` }
     } else if(A.mode==="forgot"){
@@ -1134,7 +1174,7 @@ function profileForm(){
     <label class="field">Full name<input name="full_name" id="pf-name" required maxlength="120" value="${esc(t.full_name)}"></label>
     <label class="field" style="grid-column:1/-1">Headline: one line that says what you teach<input name="headline" id="pf-headline" maxlength="140" value="${esc(t.headline||"")}" placeholder="e.g. Certified maths teacher for ages 10 to 16"></label>
     <label class="field">City<input name="city" id="pf-city" maxlength="120" value="${esc(t.city)}" placeholder="e.g. Vancouver"></label>
-    <label class="field">Country<input name="country" id="pf-country" maxlength="80" value="${esc(t.country||"")}" placeholder="e.g. Canada"></label>
+    <label class="field">Country where you live (not your nationality)${countrySelect("pf-country",t.country)}</label>
     <label class="field">Your time zone${tzLocked?" (locked while you have upcoming bookings)":""}<select name="timezone" id="pf-tz" ${tzLocked?"disabled":""}>${(zones.includes(tz)?zones:[tz].concat(zones)).map(z=>`<option ${z===tz?"selected":""}>${esc(z)}</option>`).join("")}</select></label>
     ${tzLocked?`<p class="small muted" style="grid-column:1/-1;margin:0">Your class times are set in your time zone, so changing it would move lessons that are already booked. You can change it once those lessons have taken place, or after cancelling them.</p>`:t.timezone==="UTC"?`<p class="small" style="grid-column:1/-1;margin:0;color:var(--rose)">Your time zone is set to UTC. If you don't live on UTC time, choose your own zone before you create classes, so your class times mean what you expect.</p>`:""}
     <label class="field">Years of teaching experience<input name="years" id="pf-years" type="number" min="0" max="80" value="${t.years_experience}"></label>
@@ -1154,9 +1194,9 @@ async function saveProfile(f){
     headline:f.headline.value.trim(),country:f.country.value.trim(),education:f.education.value.trim(),
     subjects:f.subjects.value.split(",").map(s=>s.trim()).filter(Boolean).slice(0,12),
     teaches:[...f.querySelectorAll("[name=teaches]:checked")].map(x=>x.value)};
-  const r = await sb.from("teachers").update(row).eq("id",A.user.id).select().maybeSingle();
+  const r = await sb.from("teachers").update(row).eq("id",A.user.id).select("id").maybeSingle();
   if(r.error || !r.data) return toast(r.error?.message || "Your profile could not be saved");
-  A.teacher=r.data; DRAFTS.proff=null; await loadPublic(); toast("Profile saved"); render();
+  DRAFTS.proff=null; await reload(); toast("Profile saved"); render();
 }
 function myClassList(){
   if(!A.classes.length) return `<div class="empty" style="margin-bottom:16px">You haven't listed a class yet.</div>`;
@@ -1185,7 +1225,7 @@ addListing = async function(f){
     const k = await sb.from("class_links").insert({class_id:r.data.id,url:link||null,address:mode==="in_person"?address:null});
     if(k.error) toast("Class saved, but the lesson link or address could not be saved");
   }
-  DRAFTS.newclass=null; await loadMe(); await loadPublic();
+  DRAFTS.newclass=null; await reload();
   toast(A.teacher.status!=="approved" ? "Class saved. It goes public when your account is approved." : savedWords((A.classes.find(c=>c.id===r.data.id)||{}).review_status, "Class saved")); render();
 };
 // Editing a class. While it has upcoming bookings its days, time, length, kind and place are fixed
@@ -1234,14 +1274,14 @@ async function saveClass(f){
   }
   const r = await sb.from("classes").update(row).eq("id",x.id).select("id").maybeSingle();
   if(r.error || !r.data) return toast(r.error?.message || "The class could not be saved");
-  A.editing=null; DRAFTS.editclass=null; await loadMe(); await loadPublic(); toast(savedWords((A.classes.find(c=>c.id===r.data.id)||{}).review_status, "Class updated")); render();
+  A.editing=null; DRAFTS.editclass=null; await reload(); toast(savedWords((A.classes.find(c=>c.id===r.data.id)||{}).review_status, "Class updated")); render();
 }
 async function removeClass(id){
   if(A.removing!==id){ A.removing=id; render(); return }
   A.removing=null;
   const r = await sb.from("classes").delete().eq("id",id);
   if(r.error) return toast(r.error.message);
-  await loadMe(); await loadPublic(); toast("Class removed"); render();
+  await reload(); toast("Class removed"); render();
 }
 // The link students use to join (the teacher's own Zoom, Meet, etc.). Only people who booked can see it.
 async function saveLink(id){
@@ -1294,7 +1334,7 @@ async function cancelDate(id, ms){
   const r = await sb.rpc("cancel_session",{p_class_id:id,p_starts_at:new Date(ms).toISOString()});
   if(r.error){ toast(r.error.message); render(); return }
   const ids=r.data||[]; ids.forEach(b=>notifyBooking(b,"cancelled")); settleRefunds();
-  await loadMe(); await loadPublic();
+  await reload();
   toast(ids.length ? `Date cancelled, with ${ids.length} ${ids.length===1?"booking":"bookings"}` : "Date cancelled"); render();
 }
 async function restoreDate(id, ms){
@@ -1380,7 +1420,7 @@ async function setStatus(id,status){
   if(status==="pending" && !note) return toast("Write in the note box what the teacher needs to change");
   const r = await sb.rpc("admin_set_teacher_status",{p_teacher_id:id,p_status:status,p_note:note});
   if(r.error) return toast(r.error.message);
-  await loadAdmin(); await loadPublic();
+  await Promise.all([loadAdmin(), loadPublic()]);
   toast(status==="approved"?"Teacher approved":status==="pending"?"Sent to the teacher":"Teacher suspended"); render();
 }
 
@@ -1464,7 +1504,7 @@ function accountPage(){
       <form class="box row" id="acctf" novalidate onsubmit="event.preventDefault();saveLearner(this)">
         <h3 style="grid-column:1/-1;margin:0">${parent?"Parent profile":"Student profile"}</h3>
         <label class="field" style="grid-column:1/-1">Full name<input name="full_name" id="ac-name" maxlength="120" value="${esc(L.full_name)}"></label>
-        <label class="field">Country<input name="country" id="ac-country" maxlength="80" value="${esc(L.country||"")}"></label>
+        <label class="field">Country where you live (not your nationality)${countrySelect("ac-country",L.country,"Not given")}</label>
         <label class="field">City<input name="city" id="ac-city" maxlength="120" value="${esc(L.city||"")}"></label>
         <label class="field" style="grid-column:1/-1">Your time zone (lesson times are shown in it)<select name="timezone" id="ac-tz">${(z=>tzList().concat(tzList().includes(z)?[]:[z]).map(o=>`<option value="${esc(o)}" ${o===z?"selected":""}>${esc(o.replace(/_/g," "))}</option>`).join(""))(L.timezone||TZ)}</select></label>
         <label class="field" style="grid-column:1/-1">Languages you speak, separated by commas<input name="languages" id="ac-langs" value="${esc((L.languages||[]).join(", "))}" placeholder="English, French"></label>
@@ -1543,7 +1583,7 @@ async function dropChild(id){
   const n=kidUpcoming(id);
   const r = await sb.from("children").delete().eq("id",id);
   if(r.error) return toast(r.error.message);
-  await loadMe(); await loadPublic(); toast(n?`Child removed, and ${n} upcoming ${n===1?"lesson":"lessons"} cancelled. The teachers have been told.`:"Child removed"); render();
+  await reload(); toast(n?`Child removed, and ${n} upcoming ${n===1?"lesson":"lessons"} cancelled. The teachers have been told.`:"Child removed"); render();
 }
 // My lessons: a signed-in student or parent manages family in their account, not in this browser.
 const baseLearning = learning;
@@ -1600,7 +1640,7 @@ async function cancelReal(id){
   const r = await sb.rpc("cancel_booking",{p_booking_id:id});
   if(r.error){ toast(r.error.message); render(); return }
   notifyBooking(id,"cancelled"); settleRefunds();
-  await loadMe(); await loadPublic(); toast("Booking cancelled"); render();
+  await reload(); toast("Booking cancelled"); render();
 }
 // Emails the teacher and the learner. The booking itself never depends on this succeeding.
 function notifyBooking(){ /* alerts and their emails are created by the database when a booking changes */ }
@@ -1672,7 +1712,7 @@ async function bookReal(){
   }
   notifyBooking(r.data,"booked");
   const who = parent ? (A.children.find(k=>k.id===RB.child)?.first_name||"your child") : (A.learner.full_name||"you");
-  await loadMe(); await loadPublic();
+  await reload();
   RB.done={start:new Date(start),who,extra}; toast(`You're booked: ${fmtDay(new Date(start))}, ${fmtTime(new Date(start))}${extra?` (+${extra} more)`:""}. See My lessons.`); render(); showRealBooking();
 }
 
@@ -1817,8 +1857,8 @@ function teacherQualsBox(){
     <p class="small muted" style="margin:8px 0 0">Documents: PDF, JPG or PNG, up to 10 MB each.</p></div>`;
 }
 async function reloadQuals(){
-  const q = await sb.from("teacher_qualifications").select("*").eq("teacher_id",A.user.id).order("created_at"); A.quals = q.data || [];
-  A.tdocs = await listDocs(A.user.id, "teacher-docs");
+  const [q,d] = await Promise.all([sb.rpc("my_account"), listDocs(A.user.id, "teacher-docs")]); if(q.data) A.quals = q.data.quals || [];
+  A.tdocs = d;
 }
 async function addQual(f){
   const title=f.title.value.trim(), year=f.year.value.trim();
@@ -1869,12 +1909,12 @@ function qualsWaiting(){
 async function verifyQual(id, yes){
   const r = await sb.rpc("admin_verify_qualification",{p_id:id,p_verified:yes});
   if(r.error) return toast(r.error.message);
-  await loadAdmin(); await loadPublic(); toast(yes?"Qualification verified. It now shows on the teacher's profile.":"Verification removed. The qualification is no longer public."); render();
+  await Promise.all([loadAdmin(), loadPublic()]); toast(yes?"Qualification verified. It now shows on the teacher's profile.":"Verification removed. The qualification is no longer public."); render();
 }
 async function setIdentity(id, checked){
   const r = await sb.rpc("admin_set_identity_checked",{p_teacher_id:id,p_checked:checked});
   if(r.error) return toast(r.error.message);
-  await loadAdmin(); await loadPublic(); toast(checked?"Marked as identity checked":"Identity check removed"); render();
+  await Promise.all([loadAdmin(), loadPublic()]); toast(checked?"Marked as identity checked":"Identity check removed"); render();
 }
 // A signed-in person can report a concern about a teacher; it goes to the admin only.
 function reportBox(tid){
@@ -2004,7 +2044,7 @@ function realReviewBox(tid){
   // the lesson must have finished, the same rule the database enforces
   const had=A.bookings.some(b=>{ const c=cls(b.class_id); return b.learner_id===A.user.id && b.status==="booked" && b.attendance!=="no_show" && c && c.t===tid && Date.parse(b.starts_at)+c.mins*6e4<=Date.now() });
   if(!had) return p(`You can rate ${first} after you've attended and finished a lesson with them.`);
-  const mine=A.reviews.find(r=>r.teacher_id===tid && r.learner_id===A.user.id);
+  const mine=A.myReviews.find(r=>r.teacher_id===tid);
   return `<form id="revf" novalidate onsubmit="event.preventDefault();submitReview('${tid}',this)">
     <label class="field">Your rating<select name="stars" id="rv-stars">${[5,4,3,2,1].map(n=>`<option value="${n}" ${mine&&mine.stars===n?"selected":""}>${n} ${n===1?"star":"stars"}</option>`).join("")}</select></label>
     <label class="field" style="margin-top:8px">Your review (optional)<textarea name="text" id="rv-text" rows="3" maxlength="1000">${esc(mine?mine.body:"")}</textarea></label>
@@ -2014,7 +2054,7 @@ function realReviewBox(tid){
 async function submitReview(tid,f){
   const r = await sb.rpc("submit_review",{p_teacher_id:tid,p_stars:+f.stars.value,p_body:f.text.value.trim()});
   if(r.error) return toast(r.error.message);
-  await loadPublic(); toast("Review saved"); render();
+  await reload(); toast("Review saved"); render();
 }
 function adminReviews(){
   const rows=A.rrows||[];
@@ -2036,7 +2076,7 @@ function adminReviews(){
 async function setReviewHidden(id,hidden){
   const r = await sb.rpc("admin_set_review_hidden",{p_review_id:id,p_hidden:hidden});
   if(r.error) return toast(r.error.message);
-  await loadAdmin(); await loadPublic(); toast(hidden?"Review hidden":"Review shown again"); render();
+  await Promise.all([loadAdmin(), loadPublic()]); toast(hidden?"Review hidden":"Review shown again"); render();
 }
 
 /* ---------- schools: a school account, its documents, its teachers, its public page ---------- */
@@ -2054,19 +2094,14 @@ async function listDocs(folder, bucket="school-docs", ttl=3600){
   return files.map((f,i)=>({name:f.name.replace(/^\d+-/,""), path:paths[i], url:(s.data||[])[i]?.signedUrl || ""}));
 }
 async function loadSchoolExtras(){
-  const m = await sb.from("teachers").select("*").eq("school_id", A.user.id).order("created_at");
-  A.members = m.data || [];
-  const ids = A.members.map(x=>x.id);
-  A.mclasses = ids.length ? ((await sb.from("classes").select("*").in("teacher_id", ids)).data || []) : [];
-  A.mreviews = ids.length ? ((await sb.from("reviews").select("*").in("teacher_id", ids).order("updated_at",{ascending:false})).data || []) : [];
-  A.docs = await listDocs(A.user.id);
-  A.mquals = ids.length ? ((await sb.from("teacher_qualifications").select("*").in("teacher_id", ids).order("created_at")).data || []) : [];
-  const sm = await sb.rpc("school_list_messages"); A.smsgs = sm.error ? [] : (sm.data || []);
+  const [m,d,sm] = await Promise.all([sb.rpc("my_school_rows"), listDocs(A.user.id), sb.rpc("school_list_messages")]), x = m.data || {};
+  A.members = x.teachers || []; A.mclasses = x.classes || []; A.mreviews = x.reviews || []; A.mquals = x.quals || []; A.docs = d;
+  A.smsgs = sm.error ? [] : (sm.data || []);
 }
 async function schoolReviewAction(id, hidden){
   const r = await sb.rpc("school_set_review_hidden",{p_review_id:id,p_hidden:hidden});
   if(r.error) return toast(r.error.message);
-  await loadSchoolExtras(); await loadPublic(); toast(hidden?"Review hidden":"Review shown again"); render();
+  await Promise.all([loadSchoolExtras(), loadPublic()]); toast(hidden?"Review hidden":"Review shown again"); render();
 }
 function schoolDash(){
   if(!sb) return `<div class="wrap page"><h2>My school</h2><div class="notice">Accounts can't be reached right now. Check your connection and reload the page.</div></div>`;
@@ -2087,7 +2122,7 @@ function schoolDash(){
       <form class="box row" id="schoolf" novalidate onsubmit="event.preventDefault();saveSchool(this)">
         <h3 style="grid-column:1/-1;margin:0">School details</h3>
         <label class="field" style="grid-column:1/-1">School name<input name="name" id="sc-name" maxlength="140" value="${esc(s.name)}"></label>
-        <label class="field">Country<input name="country" id="sc-country" maxlength="80" value="${esc(s.country)}"></label>
+        <label class="field">Country where the school works${countrySelect("sc-country",s.country)}</label>
         <label class="field">City<input name="city" id="sc-city" maxlength="120" value="${esc(s.city)}"></label>
         <label class="field">Kind of school<input name="school_type" id="sc-type" maxlength="80" value="${esc(s.school_type||"")}" placeholder="e.g. Language school, primary school"></label>
         <label class="field">Year founded<input name="founded_year" id="sc-year" type="number" min="1000" max="2100" value="${s.founded_year||""}"></label>
@@ -2133,11 +2168,11 @@ async function saveSchool(f){
   if(web && !/^https?:\/\/\S+$/.test(web)) return toast("The website address doesn't look right");
   const yr=+f.founded_year.value||null;
   if(yr && !(yr>=1000 && yr<=new Date().getFullYear())) return toast("Check the year the school was founded");
-  const a = await sb.from("schools").update({name,country:f.country.value.trim(),city:f.city.value.trim(),website:web,about:f.about.value.trim(),school_type:f.school_type.value.trim(),founded_year:yr,accreditation:f.accreditation.value.trim()}).eq("id",A.user.id).select().maybeSingle();
+  const a = await sb.from("schools").update({name,country:f.country.value.trim(),city:f.city.value.trim(),website:web,about:f.about.value.trim(),school_type:f.school_type.value.trim(),founded_year:yr,accreditation:f.accreditation.value.trim()}).eq("id",A.user.id).select("id").maybeSingle();
   if(a.error || !a.data) return toast(a.error?.message || "Your school details could not be saved");
   const b = await sb.from("school_private").update({contact_name:f.contact_name.value.trim(),reviewer_note:f.reviewer_note.value.trim()}).eq("id",A.user.id).select().maybeSingle();
   if(b.error) return toast(b.error.message);
-  A.school=a.data; if(b.data) A.schoolPriv=b.data; await loadPublic(); toast("School details saved"); render();
+  await reload(); toast("School details saved"); render();
 }
 async function uploadDoc(){
   const file=$("#docfile").files[0], btn=$("#docbtn");
@@ -2164,7 +2199,7 @@ async function memberAction(id, action){
   A.removingMember=null;
   const r = await sb.rpc("school_set_member",{p_teacher_id:id,p_action:action});
   if(r.error){ toast(r.error.message); render(); return }
-  await loadSchoolExtras(); await loadPublic(); toast(action==="approve"?"Teacher approved":"Teacher removed from your school"); render();
+  await Promise.all([loadSchoolExtras(), loadPublic()]); toast(action==="approve"?"Teacher approved":"Teacher removed from your school"); render();
 }
 // Shown in the teacher studio: which school the teacher belongs to, or a box to join one.
 function teacherSchoolBox(){
@@ -2188,7 +2223,7 @@ async function leaveSchool(){
   A.leaving=false;
   const r = await sb.rpc("leave_school");
   if(r.error){ toast(r.error.message); render(); return }
-  await loadMe(); await loadPublic(); toast("You left the school"); render();
+  await reload(); toast("You left the school"); render();
 }
 // Public pages inside the app.
 function schoolsList(){
@@ -2407,7 +2442,9 @@ render = function(){
   let r=routeName();
   // #/class/<id> is where a class's own page sends people: show the class list and open that class's booking.
   if(r==="class"){ A.pendingClass = location.hash.split("/")[2] || null; history.replaceState(null,"",location.pathname+location.search+"#/classes"); r="classes" }
-  if(["admin","account","partner","myschool","school","schools","terms","privacy","messages","alerts","app","tutor","tutor-consent","certificate","ai-school"].includes(r)){
+  const wait=accountWait(r);
+  if(wait){ $("#app").innerHTML=wait; document.querySelectorAll("nav.main a").forEach(a=>a.classList.toggle("on",a.dataset.r===r)) }
+  else if(["admin","account","partner","myschool","school","schools","terms","privacy","messages","alerts","app","tutor","tutor-consent","certificate","ai-school"].includes(r)){
     const h=location.hash.replace(/^#\/?/,"");
     if(render._route!==h){ Object.keys(DRAFTS).forEach(k=>DRAFTS[k]=null); render._route=h } else keepDrafts();
     $("#app").innerHTML = r==="tutor" ? (window.tutorPage?tutorPage():"") : r==="tutor-consent" ? (window.consentPage?consentPage(location.hash.split("/")[2]):"") : r==="ai-school" ? (window.aiSchoolPage?aiSchoolPage():"") : r==="certificate" ? (window.certPage?certPage(location.hash.split("/")[2]):"") : r==="app" ? appPage() : r==="alerts" ? alertsPage() : r==="messages" ? messagesPage(location.hash.split("/")[2]) : r==="terms" ? termsPage() : r==="privacy" ? privacyPage() : r==="admin" ? adminPage() : r==="partner" ? partnerPage() : r==="myschool" ? schoolDash() : r==="school" ? schoolPage(location.hash.split("/")[2]) : r==="schools" ? schoolsList() : accountPage();
@@ -2433,13 +2470,14 @@ render = function(){
   }
   chrome(); render();
   if(!sb) return;
+  let seen=null;
   sb.auth.onAuthStateChange((event,session)=>{
     if(event==="PASSWORD_RECOVERY"){ A.recovery=true; location.hash="#/account" }
     const id=session?.user?.id||null;
-    if(id!==(A.user?.id||null) || event==="PASSWORD_RECOVERY") setTimeout(async()=>{
-      await refresh();
-      if(id && (["","account","studio","partner","myschool"].includes(routeName()) || /access_token=/.test(location.hash))) location.hash = A.teacher ? "#/studio" : A.staffer ? "#/admin" : A.aff ? "#/partner" : A.school ? "#/myschool" : "#/account";
-    },0);
+    if(id!==seen || event==="PASSWORD_RECOVERY"){ seen=id; A.goHome=!!id; setTimeout(async()=>{
+      await refresh(); if((A.user?.id||null)!==id) await refresh();      // the first one may have started before this sign-in
+      if(A.got) goHome();
+    },0) }
   });
   refresh();
 })();
@@ -2541,7 +2579,7 @@ function tabBar(){
   if(A.teacher || A.learner) items.push(["chat","Messages","#/messages",["messages"],um]);
   if(A.user) items.push(["bell","Alerts","#/alerts",["alerts"],un]);
   if(!A.user) items.push(["teach","Teach","#/studio",["studio"]]);   // the way in for teachers on phones
-  items.push(["me", A.user ? (A.staffer?"Admin":A.school?"School":A.aff?"Affiliate":"Account") : "Sign in", A.teacher ? "#/account" : home, A.teacher?["account"]:["account","admin","partner","myschool"]]);
+  items.push(["me", A.user || A.loading ? (A.staffer?"Admin":A.school?"School":A.aff?"Affiliate":"Account") : "Sign in", A.teacher ? "#/account" : home, A.teacher?["account"]:["account","admin","partner","myschool"]]);
   b.innerHTML = items.map(([ic,label,href,routes,n])=>`<a href="${href}" class="${routes.includes(r)?"on":""}" ${routes.includes(r)?'aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[ic]}</svg>${label}${n?`<span class="n">${n>9?"9+":n}</span>`:""}</a>`).join("");
 }
 { const baseChrome = chrome; chrome = function(){ baseChrome(); tabBar() }; }
@@ -2565,3 +2603,32 @@ function profileHint(r){
     if(el){ A.focusBirth=A.focusChild=0; setTimeout(()=>{ el.scrollIntoView({block:"center"}); el.focus() },60) }
   }
 }
+
+/* ---------- for people who use a keyboard, a screen reader or large touch targets (development target: WCAG 2.2 AA; not yet assessed by an expert) ---------- */
+(function(){
+  const app=$("#app"), say=document.createElement("div"), base=document.title; say.className="sr"; say.id="say"; say.setAttribute("role","status"); document.body.appendChild(say);
+  let moved=false, last=null, route=location.hash, said="";
+  const tell=s=>{ if(s && s!==said){ said=s; say.textContent=s } };
+  const words=e=>(e.getAttribute("aria-label")||e.textContent||"").trim();
+  // the link at the very top: the address after # belongs to our pages, so the jump is done here
+  const skip=document.querySelector('a.sr[href="#app"]');
+  const toMain=()=>{ const h=app.querySelector("h1,[aria-level='1']")||app; h.tabIndex=-1; h.focus({preventScroll:h!==app}) };
+  if(skip) skip.onclick=e=>{ e.preventDefault(); toMain() };
+  document.addEventListener("focusin",e=>{ const x=e.target; last=x.matches && x.matches("#app button,#app a,#app select") ? {tag:x.tagName,id:x.id,w:words(x).replace(/\d+/g,""),c:x.getAttribute("onclick")||x.getAttribute("href")||"",k:x.dataset.k||""} : null });
+  window.addEventListener("hashchange",()=>{ if(location.hash.split("?")[0]!==route){ route=location.hash; moved=true; last=null; pass() } });
+  new MutationObserver(pass).observe(app,{childList:true,subtree:true});
+  function pass(){
+    if(!app.querySelector("h1")){ const h=app.querySelector("h2"); if(h && !h.hasAttribute("aria-level")){ h.setAttribute("role","heading"); h.setAttribute("aria-level","1") } }      // every page has one main heading
+    const h=app.querySelector("h1,[aria-level='1']"), name=h && !app.querySelector(".hero-modern") ? words(h).replace(/\s+/g," ").slice(0,70) : "", r=routeName(), page=r==="classes"?"Find classes":name, wait=/^Loading/.test(name) || !h, hm=!!app.querySelector(".hero-modern");
+    document.title = page && !wait && !hm ? page+" | SeastackSchool" : base;
+    if(wait) tell(name);
+    const n=$("#results h2"); if(n && r==="classes" && !app.querySelector("#results .empty p.muted:only-child")) tell(n.textContent.trim()+" found");
+    const on=document.activeElement, lost=!on || on===document.body;
+    if(moved && !wait){ moved=false; if(lost) toMain() }                                             // a new page: start reading at its heading
+    else if(lost && last){ const b=[...app.querySelectorAll(last.tag)], x=(last.id && document.getElementById(last.id)) || b.find(e=>(e.getAttribute("onclick")||e.getAttribute("href")||"")===last.c && words(e).replace(/\d+/g,"")===last.w) || (last.c && b.find(e=>(e.getAttribute("onclick")||e.getAttribute("href")||"")===last.c)); if(x && app.contains(x)) x.focus({preventScroll:true}) }      // the page was drawn again: stay on the same button
+  }
+  // the booking window has a name; tabs also work with the arrow keys
+  const dlg=$("#dlg"); new MutationObserver(()=>{ const h=dlg.querySelector("h2,h3"); if(h){ h.id=h.id||"dlg-name"; dlg.setAttribute("aria-labelledby",h.id) } }).observe($("#dlgBody"),{childList:true});
+  document.addEventListener("keydown",e=>{ const b=e.target.closest && e.target.closest("[role=tab]"); if(!b || !/^Arrow(Left|Right)$/.test(e.key)) return; const l=[...b.parentElement.querySelectorAll("[role=tab]")], x=l[(l.indexOf(b)+(e.key==="ArrowRight"?1:l.length-1))%l.length]; e.preventDefault(); x.focus(); x.click() });
+  pass();
+})();

@@ -318,7 +318,16 @@ main#app .page{padding-bottom:40px}
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SeastackSchool">
-<style>.logo .logomark{width:34px;height:34px;border-radius:9px;display:block;flex:none}.seal{width:84px;height:84px;border-radius:20px;flex:none}@media(max-width:400px){header.top .logo{font-size:23px;gap:8px}header.top .logo .logomark{width:30px;height:30px}header.top .wrap{gap:10px}}</style>
+<style>.logo .logomark{width:34px;height:34px;border-radius:9px;display:block;flex:none}.seal{width:84px;height:84px;border-radius:20px;flex:none}@media(max-width:400px){header.top .logo{font-size:23px;gap:8px}header.top .logo .logomark{width:30px;height:30px}header.top .wrap{gap:10px}}
+/* Keyboard, screen reader and touch (WCAG 2.2 AA is the target). */
+:focus-visible{outline:3px solid #5b3fb5;outline-offset:2px}h1:focus,h2:focus,#app:focus{outline:none}
+.sr:focus{width:auto;height:auto;clip:auto;overflow:visible;left:12px;top:8px;z-index:60;background:#fff;color:#4d349d;padding:10px 16px;border-radius:8px;border:2px solid #5b3fb5}
+.field :is(input,select,textarea):focus-visible{outline:3px solid #5b3fb5;outline-offset:1px}
+body:not(.sc-on) #app :is(input:not([type=radio]):not([type=checkbox]):not([type=file]),select,textarea){border-color:#8b829c!important}body:not(.sc-on) #app [aria-invalid=true]{border-color:#b23a52!important}
+.listing h3 button{min-height:24px}.listing h3 button:focus-visible,.feature-card h3 button:focus-visible{outline:3px solid #5b3fb5;outline-offset:2px;border-radius:4px}
+.popular button{min-width:28px;min-height:28px}.section-head a,#getapp{display:inline-flex;align-items:center;min-height:28px}footer select{min-height:30px}.ok,.ok a,.ok .small{color:#455a3a}.tabs button[aria-selected=false]{color:#6b5275}.tabs button[aria-selected=true]{background:#7a56b3;color:#fff}.feature-card .mini-avatar{color:#77507d!important}.feature-bottom button{color:#7d48a6}.promise-bar b{color:#8a5a84}
+.acctwait{max-width:460px;margin:24px auto;text-align:center}.acctwait h1{font-size:1.5rem}.spin{display:inline-block;width:30px;height:30px;border-radius:50%;border:4px solid #e2d9f5;border-top-color:#7153cd;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+</style>
 </head>
 <body>
 <a class="sr" href="#app">Skip to content</a>
@@ -875,14 +884,14 @@ $("#dlg").addEventListener("close",()=>{ if(BK.step==="done") render() });
 </script>
 <script type="importmap">{"imports":{"three":"./vendor/3d/three.module.js","three/addons/":"./vendor/3d/addons/","@pixiv/three-vrm":"./vendor/3d/three-vrm.module.min.js"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="accounts.js?v=55"></script>
+<script src="accounts.js?v=56"></script>
 <script src="tutor.js?v=16"></script>
 <link rel="stylesheet" href="school.css?v=13">
 <script src="classroom.js?v=12"></script>
 <script src="live.js?v=11"></script>
 <script src="exam.js?v=4"></script>
-<script src="school.js?v=8"></script>
-<script src="market.js?v=23"></script>
+<script src="school.js?v=9"></script>
+<script src="market.js?v=24"></script>
 
 </body>
 </html>

@@ -518,6 +518,7 @@ function mkLazy(on){ const wait=(t,c="")=>mkPage(on,`<section class="band sand t
 function mkView(){
   const [r,a,b]=location.hash.replace(/^#\/?/,"").split("/"), who=(A.user&&A.user.id)||"";
   if(MK.who!==who){ MK.who=who; MK.st=null; MK.staff=MK.cr=undefined; MK.sched={}; MK.office=MK.hours=MK.rooms=MK.room=MK.b=MK.pick=null; MK.d={} }
+  if(A.loading||A.loadErr) return `<div class="sc"><section class="band"><div class="in">${accountWait("account")}</div></section></div>`;
   if(!A.ready||!MK.st){ if(A.ready&&!MK.loading) mkLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
   if(!MK.st.on) return `<div class="sc"><section class="band"><div class="in"><div class="stack"><h2>This page is not open yet</h2><p class="big sub">New tools for teachers are being prepared.</p><div><a class="b" href="#/">Go to the home page</a></div></div></div></section></div>`;
   return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="my-school"?mkOffice():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):r==="files"?mkFiles():r==="tuition"?mkTuition():r==="workspace"?mkWs():r==="testlab"?mkTestLab():MK_LAZY[r]?mkLazy(r):mkFind();

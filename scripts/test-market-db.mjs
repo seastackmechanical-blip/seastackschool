@@ -1,7 +1,7 @@
 // node scripts/test-market-db.mjs   tests the human teachers' tools in a throwaway Postgres on this computer. The structure comes from the newest backup
 // (no rows are loaded), so it is the same as the live database. All people below are invented. First: npm i --no-save @electric-sql/pglite
 import fs from "fs"; import path from "path"; import {PGlite} from "@electric-sql/pglite"; import { HOME, key, open } from "./backup-lib.mjs"; import { fileURLToPath } from "url";
-const S=fileURLToPath(new URL("../supabase/",import.meta.url)), dir=path.join(HOME,"copies"), d=open(fs.readFileSync(path.join(dir,fs.readdirSync(dir).filter(f=>f.endsWith(".ssb")).sort().pop())),key(path.join(HOME,"keys/open.dpapi")));
+const S=fileURLToPath(new URL("../supabase/",import.meta.url)), dir=path.join(HOME,"copies"), d=open(fs.readFileSync(path.join(dir,process.env.BACKUP||fs.readdirSync(dir).filter(f=>f.endsWith(".ssb")).sort().pop())),key(path.join(HOME,"keys/open.dpapi")));
 const db=new PGlite(), q=async(s,p)=>(await db.query(s,p)).rows, one=async(s,p)=>Object.values((await q(s,p))[0]||{})[0];
 await db.exec(`set timezone='UTC'; create role anon; create role authenticated; create role service_role; create schema auth; create schema storage; create schema extensions; create schema cron; create schema net; create schema vault;
  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('t.uid',true),'')::uuid $$; create function auth.jwt() returns jsonb language sql stable as $$ select '{"aal":"aal2"}'::jsonb $$; create function auth.role() returns text language sql stable as 'select null::text';

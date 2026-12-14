@@ -139,6 +139,7 @@ function scCoursePage(slug){
 /* ---------- routes ---------- */
 function scPage(){
   const [r,a,b]=location.hash.replace(/^#\/?/,"").split("/");
+  if(A.loading||A.loadErr) return `<div class="sc"><section class="band"><div class="in">${accountWait("account")}</div></section></div>`;
   // someone signed in or out: load again, once per change
   const who=(A.user&&A.user.id)||"";
   if(SC.st && SC.who!==who){ SC.st=null; SC.key=""; SC.trans=null; X.slug=""; X.paper=null }

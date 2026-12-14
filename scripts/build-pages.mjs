@@ -149,10 +149,10 @@ ${track(trackPath)}
 
 /* ---------- build ---------- */
 const [teachers, classes, schools, reviews, cancels, qualRows, levelRows] = await Promise.all([
-  get("teachers", "select=*&status=eq.approved&order=created_at"),
-  get("classes", "select=*&order=created_at"),
-  get("schools", "select=*&status=eq.approved&order=name"),
-  get("reviews", "select=*&order=updated_at.desc"),
+  get("teachers", "select=id,full_name,city,timezone,years_experience,languages,intro,experience,created_at,school_id,identity_checked_at,headline,country,education,subjects,teaches,photo&status=eq.approved&order=created_at"),
+  get("classes", "select=id,teacher_id,title,subject,language,type,price,capacity,level,age_min,age_max,days,start_time,duration_min,created_at,mode,place_city,review_status,trial_minutes,trial_price,open_hours&order=created_at"),
+  get("schools", "select=id,name,country,city,website,about,created_at,school_type,founded_year,accreditation&status=eq.approved&order=name"),
+  get("reviews", "select=id,teacher_id,author,stars,body,hidden,created_at,updated_at&order=updated_at.desc"),
   get("class_cancellations", "select=class_id,starts_at"),
   get("teacher_qualifications", "select=teacher_id,title,issuer,year,verified_at,school_verified_at&or=(verified_at.not.is.null,school_verified_at.not.is.null)&order=created_at"),
   get("rpc/teacher_levels", ""),
