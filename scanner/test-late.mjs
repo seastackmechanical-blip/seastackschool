@@ -1,0 +1,5 @@
+import {sign,post} from "./worker.mjs"; const d=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10), w=s=>new Promise(r=>setTimeout(r,s*1000)), claim=()=>post(sign({action:"claim",engine:"test",db_date:d(1)})), res=(f,x)=>post(sign({action:"result",file:f,engine:"test",db_date:d(1),...x}));
+let c=await claim(); const f=c.files[0].id; console.log("try 1: taken, files",c.files.length); c=await claim(); console.log("second ask at once: files",c.files.length," (not handed out twice)");
+let r=await res(f,{result:"clean",db_date:d(40)}); console.log("clean with 40-day-old definitions ->",r.state||r.why);
+c=await claim(); console.log("try 2: files",c.files.length); await w(32); r=await res(f,{result:"clean"}); console.log("clean, but 32 s late (limit 30) ->",r.state||r.why);
+c=await claim(); console.log("try 3: files",c.files.length,"then the scanner dies"); await w(32); c=await claim(); console.log("after three tries: files",c.files.length); r=await res(f,{result:"clean"}); console.log("a clean answer after that ->",r.state||r.why); console.log(f);

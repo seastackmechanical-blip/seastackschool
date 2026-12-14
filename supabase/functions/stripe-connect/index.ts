@@ -47,6 +47,8 @@ Deno.serve(async (req: Request) => {
   const { data: who } = await asCaller.auth.getUser();
   if (!who?.user) return json({ ok: false, reason: "not_signed_in" }, 401);
   const db = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const { data: isTest, error: testErr } = await db.rpc("is_test_account", { p_uid: who.user.id });
+  if (testErr || isTest) return json({ ok: false, reason: "test_account", message: isTest ? "Test accounts cannot pay or be paid." : "Try again in a minute." }, 403);
   const { data: teacher } = await db.from("teachers").select("id, full_name, school_id").eq("id", who.user.id).maybeSingle();
   const { data: school } = await db.from("schools").select("id, name").eq("id", who.user.id).maybeSingle();
   if (!teacher && !school) return json({ ok: false, reason: "not_allowed", message: "Only teacher and school accounts can be paid." }, 403);
