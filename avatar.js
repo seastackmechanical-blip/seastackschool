@@ -32,7 +32,7 @@ const VOWEL = { a: "aa", e: "ee", i: "ih", o: "oh", u: "ou", y: "ih" }, MOUTHS =
 
 const A = { ready: false, stats: {} };
 let R, scene, cam, vrm, cv, clock, raf = 0, pose = "idle", base = "idle", until = 0, talking = false, lastWord = 0, queue = [], qAt = 0, level = 0, frame = 0, slow = 0, fpsN = 0, fpsT = 0;
-let lean = 0, px = 0, goX = 0, homeX = 0, step = 0, facing = 0, stage = false, energy = 1;           // walking, and how lively this teacher is
+let maxX = 99, lean = 0, px = 0, goX = 0, homeX = 0, step = 0, facing = 0, stage = false, energy = 1;           // walking, and how lively this teacher is
 let smile = 0, view = "upper", aim = { arm: "left", ang: -60 * D }, headY = 1.4, t = 0, blink = 2, nodAt = -9;
 const mouth = {}, face = {}, eye = new THREE.Object3D(), eyeTo = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
 
@@ -55,9 +55,10 @@ A.load = async (url, opt = {}) => {
 // put the picture into the page (the page is drawn again often, the picture is kept)
 A.place = host => { if (!A.ready || !host) return; if (cv.parentNode !== host) host.appendChild(cv); const w = host.clientWidth || 180, h = host.clientHeight || 220; if (A.w !== w || A.h !== h) { A.w = w; A.h = h; size() } if (!raf) { clock.getDelta(); raf = requestAnimationFrame(tick) } };
 function size() { const L = LEVELS[A.level]; R.setPixelRatio(Math.min(devicePixelRatio || 1, L.px)); R.setSize(A.w, A.h, false); cv.style.width = "100%"; cv.style.height = "100%"; cam.aspect = A.w / A.h; cam.updateProjectionMatrix() }
-A.view = v => { view = v; const y = v === "full" ? headY * .52 : v === "stage" ? headY - .4 : headY - .2, d = v === "full" ? headY * 2.75 : v === "stage" ? 2.5 : 1.75, x = v === "board" ? .75 : 0; cam.position.set(x, y + (v === "full" ? .1 : .05), d); cam.lookAt(0, y, 0); return v };
+A.view = v => { view = v; const y = v === "full" ? headY * .52 : v === "stage" ? headY - .37 : headY - .2, d = v === "full" ? headY * 2.75 : v === "stage" ? 2.75 : 1.75, x = v === "board" ? .75 : 0; cam.position.set(x, y + (v === "full" ? .1 : .05), d); cam.lookAt(0, y, 0); return v };
 // a wide picture that also covers the board: the teacher has a place (0 = left edge, 1 = right edge) and walks to the board
-A.stage = (on, at = .18) => { stage = !!on; if (!on) { px = goX = homeX = 0; return } homeX = goX = px = worldAt((cv.getBoundingClientRect().left + A.w * at), 0).x };
+// "limit": how far (0-1) the teacher may walk, so that the body never hides what the student has to read
+A.stage = (on, at = .18, limit = 1) => { stage = !!on; maxX = 99; if (!on) { px = goX = homeX = 0; return } homeX = goX = px = worldAt((cv.getBoundingClientRect().left + A.w * at), 0).x; if (limit < 1) maxX = worldAt((cv.getBoundingClientRect().left + A.w * limit), 0).x };
 A.persona = p => { energy = Math.max(.3, Math.min(1.6, +(p && p.energy) || 1)) };
 const ray = new THREE.Vector3();
 function worldAt(x, y, z = 0) { const r = cv.getBoundingClientRect(); cam.updateMatrixWorld(); ray.set((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2, .5).unproject(cam).sub(cam.position); return ray.multiplyScalar((z - cam.position.z) / ray.z).add(cam.position) }
@@ -83,7 +84,7 @@ A.act = (name, m) => {
   if (name === "WORD") { lastWord = now; queue = String(m || "").toLowerCase().replace(/[^a-z]/g, "").split("").filter(c => VOWEL[c]).slice(0, 4).map(c => VOWEL[c]); if (!queue.length) queue = ["ih"]; qAt = now; return }
   if (name === "LEVEL") { level = +m || 0; return }
   if (name === "POINT" && m && cv.isConnected) { const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; aim.to = { x: m.x, y: m.y };
-    if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); goX = Math.max(homeX, w.x + (pose === "write" ? .07 : 0) - side - (S.x - px)); aim.arm = "left" }                    // walk to the place and stand beside it
+    if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); goX = Math.min(maxX, w.x + (pose === "write" ? .07 : 0) - side - (S.x - px)); goX = Math.max(homeX, goX); aim.arm = "left" }                    // walk to the place and stand beside it
     if (pose !== "write") { pose = base = "point"; until = 0 } return }
   if (name === "PRAISE") { nodAt = t; smile = now + 2200; if (talking || until) return }        // a nod and a smile never interrupt what the teacher is doing
   if (name === "HOME") { goX = homeX; return }

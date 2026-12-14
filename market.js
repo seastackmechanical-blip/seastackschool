@@ -502,7 +502,7 @@ async function mkOpen(on){ if(await mkDo("board_open",{p_class:MK.b.c,p_starts:M
 
 /* ---------- routes ---------- */
 // 3D teacher demonstration: and the country rules: their own files, loaded only here. Staff only.
-const MK_LAZY = {demo3d:["demo3d.js?v=3","demo3dView"],countries:["countries.js?v=4","countriesView"]};
+const MK_LAZY = {demo3d:["demo3d.js?v=4","demo3dView"],countries:["countries.js?v=4","countriesView"]};
 function mkLazy(on){ const wait=(t,c="")=>mkPage(on,`<section class="band sand tight"><div class="in"><p class="${c}">${t}</p></div></section>`), [src,fn]=MK_LAZY[on];
   if(MK.staff===undefined){ MK.staff=null; sb.rpc("av_status").then(r=>{ MK.staff=!r.error; render() }) } if(!MK.staff) return MK.staff===null?wait("Loading…"):wait("Only staff can open this page.","note");
   if(window[fn]) return window[fn](); if(!MK["js_"+on]){ MK["js_"+on]=true; const s=document.createElement("script"); s.src=src; s.onload=()=>render(); document.body.appendChild(s) } return wait("Loading…") }
