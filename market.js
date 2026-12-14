@@ -4,7 +4,7 @@
    #/room/<teacher>/<family>[/<child>], #/board/<class>/<time>.
    HIDDEN: only staff and the accounts the boss adds see these pages (market_state in the database). Every rule is enforced in the database.
    Nothing from Seastack AI School applies here: the teacher decides the goals, the work, the marks, the pass mark and the tries. */
-const MK_ROUTES = ["learn","find-teacher","find-school","meet-school","my-school","my-hours","how-order","meet","rooms","room","board","files","tuition","workspace","testlab","demo3d","countries"];
+const MK_ROUTES = ["learn","find-teacher","find-school","meet-school","my-school","my-hours","how-order","meet","rooms","room","board","files","tuition","workspace","testlab","demo3d","countries","invite"];
 var MK = { st:null, who:"", f:null, sched:{}, spage:{}, office:null, hours:null, d:{}, tab:"work", room:null, rooms:null, b:null, pick:null };
 
 const MK_F = {q:"",subject:"",max:"",lang:"",age:"",kind:"",place:"",day:"",sort:"best",trial:false,soon:false,qual:false}; MK.f={...MK_F}; MK.sf={q:"",subject:""};
@@ -41,7 +41,7 @@ async function mkLoad(){
   MK.loading=true; const r=await sb.rpc("market_state"), [m,p]=r.data&&r.data.on?await Promise.all([sb.rpc("market_teachers"),sb.rpc("market_schools")]):[{},{}]; MK.loading=false; MK.st=r.data||{on:false}; if(MK.test===undefined){ MK.test=null; mkTestLoad() } MK.sched={}; (m.data||[]).forEach(x=>MK.sched[x.id]=x); MK.spage={}; (p.data||[]).forEach(x=>MK.spage[x.id]=x); if(MK_ROUTES.includes(routeName())) render();
 }
 const mkHead = (on="") => `<div class="hidden-note">Hidden: only staff and invited test accounts can see this.</div><header class="top2"><div><a class="brand" href="#/learn"><img src="app/icon-192.png" width="38" height="38" alt="" onerror="this.remove()">SeastackSchool</a>
-  <nav aria-label="Marketplace">${[["learn","Learn"],["find-teacher","Teachers"],["find-school","Schools"],...(mkSchool()?[["my-school","My school"]]:[]),["rooms",A.teacher||A.school?"My students":"My teachers"],["files","Files"],["workspace",A.teacher?"Workspace":"Materials"],...(A.teacher?[["my-hours","My hours"]]:[]),["messages","Messages"],...(MK.st&&MK.st.boss?[["tuition","Tuition"],["countries","Countries"],["testlab","Test accounts"]]:[])].map(([r,t])=>`<a href="#/${r}" ${r===on?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div></header>`;
+  <nav aria-label="Marketplace">${[["learn","Learn"],["find-teacher","Teachers"],["find-school","Schools"],...(mkSchool()?[["my-school","My school"]]:[]),["rooms",A.teacher||A.school?"My students":"My teachers"],["files","Files"],["workspace",A.teacher?"Workspace":"Materials"],...(A.teacher?[["my-hours","My hours"]]:[]),...(A.teacher||A.school||(MK.st&&MK.st.boss)?[["invite","Invite"]]:[]),["messages","Messages"],...(MK.st&&MK.st.boss?[["tuition","Tuition"],["countries","Countries"],["testlab","Test accounts"]]:[])].map(([r,t])=>`<a href="#/${r}" ${r===on?'aria-current="page"':""}>${t}</a>`).join("")}</nav></div></header>`;
 const mkPage = (on,body) => `<div class="sc mk">${mkTestBar()}${mkHead(on)}${body}</div>`;
 // internal test accounts (boss only). The boss's own session is kept in this tab and put back with "Back to my account".
 const MK_TKINDS = {teacher:"Independent teacher",school:"School administrator",adult:"Adult student",family:"Parent or family",visitor:"Unauthorized visitor"};
@@ -511,17 +511,36 @@ async function mkOpen(on){ if(await mkDo("board_open",{p_class:MK.b.c,p_starts:M
 
 /* ---------- routes ---------- */
 // 3D teacher demonstration: and the country rules: their own files, loaded only here. Staff only.
+/* ---------- invitation links: a teacher or school brings own students. Counts only, no names, no reward, the 20% fee does not change ---------- */
+async function mkGrowLoad(){ MK.grow={}; const r=MK.st.boss?await sb.rpc("staff_invites"):await sb.rpc("my_invite"); MK.grow=r.error?{err:r.error.message}:MK.st.boss?{all:r.data}:r.data; if(routeName()==="invite") render() }
+function mkGrowCopy(){ const e=$("#mkinv"), by=()=>{ e.focus(); e.select(); toast("Link selected. Copy it now.") }; if(navigator.clipboard) navigator.clipboard.writeText(e.value).then(()=>toast("Link copied"),by); else by() }
+async function mkGrowSet(o,on){ const t=(MK.d.invwhy||"").trim(); if(t.length<5) return toast("Write the reason"); if(await mkDo("staff_invite_set",{p_owner:o,p_active:on,p_reason:t},on?"The link works again":"The link is stopped")) mkGrowLoad() }
+const mkGrowRows = g => [["Visits with the link",g.visits,"Robots and your own visits are left out."],["New accounts",g.joined,"Students and parents who signed up and confirmed their email."],["Booked a first lesson",g.first_bookings,"With you"+(g.kind==="school"?" or a teacher of your school.":".")],["Finished lessons",g.completed,""],["Came back",g.returning,"People with two or more finished lessons."],["Still learning within a month",g.month_base?Math.round(100*g.month_stayed/g.month_base)+"% ("+g.month_stayed+" of "+g.month_base+")":"Too early","People who took another lesson within 30 days of the first."],["Paid lessons",(g.money||[]).length?g.money.map(m=>(m.gross/100).toFixed(2)+" "+String(m.currency).toUpperCase()+", of which fee "+(m.fee/100).toFixed(2)).join("; "):"None","Online payment is not open yet."]];
+function mkGrow(){
+  if(!A.user) return mkSay("Sign in first","Invitation links are for teachers and schools.",`<a class="b" href="#/account">Sign in</a>`);
+  if(!MK.grow) mkGrowLoad(); const g=MK.grow, top=(h,p)=>`<section class="band night tight"><div class="in"><div class="stack"><h1>${h}</h1><p class="big sub">${p}</p></div></div></section>`, wrap=b=>`<section class="band sand tight"><div class="in"><div class="stack">${b}</div></div></section>`;
+  if(g.err) return mkPage("invite",top("Invite your students","")+wrap(`<p class="note">${esc(g.err)}</p>`));
+  if(MK.st.boss) return mkPage("invite",top("Invitation links","Which teachers and schools bring their own students. Hidden test; no rewards.")+wrap(!g.all?"<p>Loading…</p>":`<label class="f">Reason for a change${mkIn("invwhy","Needed to stop or restart a link")}</label>${g.all.length?g.all.map(x=>`<div class="card stack"><div class="line2"><h3>${esc(x.name||"(no name)")}</h3><button class="b g s" onclick="mkGrowSet('${x.owner}',${!x.active})">${x.active?"Stop this link":"Let it work again"}</button></div><p class="sub sm">${x.kind==="school"?"School":"Teacher"}. ${x.active?"The link works.":"Stopped."} Not counted: ${(x.held||{}).own_email||0} from a mailbox that already has an account, ${(x.held||{}).many||0} from a sudden burst.</p><dl class="mkdl">${mkGrowRows(x).map(([t,v])=>`<div class="line2"><dt>${t}</dt><dd style="margin:0"><b>${v}</b></dd></div>`).join("")}</dl></div>`).join(""):`<p class="note">No teacher has opened this page yet, so there are no links.</p>`}`));
+  if(!g.code) return mkPage("invite",top("Invite your students","")+wrap("<p>Loading…</p>"));
+  const link=SITE_BASE+"?invite="+g.code+"#/"+(g.kind==="school"?"school":"teacher")+"/"+A.user.id;
+  return mkPage("invite",top("Invite your students","Send this link to people you already teach. It opens "+(g.kind==="school"?"your school's":"your own")+" page.")+wrap(`
+    <div class="card stack"><h3>Your link</h3>${g.active?"":`<p class="note">SeastackSchool has stopped this link. Write to us if you have a question.</p>`}<label class="f">Invitation link<input id="mkinv" readonly value="${esc(link)}" onfocus="this.select()"></label><div class="row"><button class="b s" onclick="mkGrowCopy()">Copy link</button></div>
+      <p class="sub sm">Send it only to people who know you and expect to hear from you. There is no reward for an invitation, and your prices and the SeastackSchool fee stay the same.</p></div>
+    <div class="card stack"><h3>What happened</h3>${mkGrowRows(g).map(([t,v,n])=>`<div class="line2" style="border-top:1px solid rgba(23,18,58,.1);padding-top:10px"><div><b>${t}</b>${n?`<p class="sub sm" style="margin:0">${n}</p>`:""}</div><b>${v}</b></div>`).join("")}
+      <p class="sub sm">You see numbers only, never who opened the link. A person counts once, for the first invitation they used. You see a student's name when they book with you, as always.</p></div>`));
+}
+
 const MK_LAZY = {demo3d:["demo3d.js?v=5","demo3dView"],countries:["countries.js?v=4","countriesView"]};
 function mkLazy(on){ const wait=(t,c="")=>mkPage(on,`<section class="band sand tight"><div class="in"><p class="${c}">${t}</p></div></section>`), [src,fn]=MK_LAZY[on];
   if(MK.staff===undefined){ MK.staff=null; sb.rpc("av_status").then(r=>{ MK.staff=!r.error; render() }) } if(!MK.staff) return MK.staff===null?wait("Loading…"):wait("Only staff can open this page.","note");
   if(window[fn]) return window[fn](); if(!MK["js_"+on]){ MK["js_"+on]=true; const s=document.createElement("script"); s.src=src; s.onload=()=>render(); document.body.appendChild(s) } return wait("Loading…") }
 function mkView(){
   const [r,a,b]=location.hash.replace(/^#\/?/,"").split("/"), who=(A.user&&A.user.id)||"";
-  if(MK.who!==who){ MK.who=who; MK.st=null; MK.staff=MK.cr=undefined; MK.sched={}; MK.office=MK.hours=MK.rooms=MK.room=MK.b=MK.pick=null; MK.d={} }
+  if(MK.who!==who){ MK.who=who; MK.st=null; MK.staff=MK.cr=undefined; MK.sched={}; MK.office=MK.hours=MK.rooms=MK.room=MK.b=MK.pick=MK.grow=null; MK.d={} }
   if(A.loading||A.loadErr) return `<div class="sc"><section class="band"><div class="in">${accountWait("account")}</div></section></div>`;
   if(!A.ready||!MK.st){ if(A.ready&&!MK.loading) mkLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
   if(!MK.st.on) return `<div class="sc"><section class="band"><div class="in"><div class="stack"><h2>This page is not open yet</h2><p class="big sub">New tools for teachers are being prepared.</p><div><a class="b" href="#/">Go to the home page</a></div></div></div></section></div>`;
-  return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="my-school"?mkOffice():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):r==="files"?mkFiles():r==="tuition"?mkTuition():r==="workspace"?mkWs():r==="testlab"?mkTestLab():MK_LAZY[r]?mkLazy(r):mkFind();
+  return r==="learn"?mkLearn():r==="find-school"?mkFindSchool():r==="meet-school"?mkMeetSchool(a):r==="my-hours"?mkHours():r==="my-school"?mkOffice():r==="meet"?mkMeet(a):r==="how-order"?mkOrderPage():r==="rooms"?mkRooms():r==="room"?mkRoom():r==="board"?mkBoard(a,b):r==="files"?mkFiles():r==="tuition"?mkTuition():r==="workspace"?mkWs():r==="testlab"?mkTestLab():r==="invite"?mkGrow():MK_LAZY[r]?mkLazy(r):mkFind();
 }
 const mkPrevRender = render;
 render = function(){

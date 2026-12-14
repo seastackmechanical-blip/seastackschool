@@ -98,6 +98,18 @@ function storedRef(){
   }catch(e){}
   sb.rpc("log_referral_click", {p_code:code, p_path:"/"+routeName().slice(0,40)}).then(()=>{}, ()=>{});
 })();
+// A teacher's or school's invitation link carries ?invite=CODE. The first one opened counts, for 30 days. Nothing about the visitor is sent.
+function storedInvite(){ try{ const r=JSON.parse(localStorage.getItem("ss:invite")||"null"); return r && r.code && Date.now()-r.at<30*864e5 ? r.code : null }catch(e){ return null } }
+(function captureInvite(){
+  const code=(new URLSearchParams(location.search).get("invite")||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(code.length!==10 || !sb) return;
+  try{
+    if(!storedInvite()) localStorage.setItem("ss:invite", JSON.stringify({code, at:Date.now()}));
+    if(sessionStorage.getItem("ss:invitevisit")) return;
+    sessionStorage.setItem("ss:invitevisit","1");
+  }catch(e){}
+  sb.rpc("invite_visit",{p_code:code}).then(()=>{},()=>{});
+})();
 // A school's invitation link carries ?school=CODE: remember it for the teacher sign-up form.
 function schoolCodeFromLink(){ try{ return sessionStorage.getItem("ss:school") || "" }catch(e){ return "" } }
 (function captureSchoolCode(){
@@ -181,7 +193,7 @@ async function loadMe(early){
   if(early) early();
   const T=A.teacher, S=A.school, person=T||A.learner, none=Promise.resolve({data:null});
   const [gc,ad,tn,ms,td,nt,mc,np,pw,po,py] = await Promise.all([
-    A.learner && A.learner.role==="parent" ? sb.rpc("my_guardian_checks") : none,
+    A.learner && A.learner.role==="parent" ? sb.rpc("my_guardian_checks") : A.teacher || A.learner ? sb.rpc("my_message_holds") : none,
     A.aff ? sb.rpc("my_affiliate_dashboard") : none,
     T && T.status!=="approved" ? sb.rpc("my_teacher_note") : none,
     T && T.school_id ? sb.from("schools").select("id,name,status").eq("id",T.school_id).maybeSingle() : none,
@@ -194,7 +206,7 @@ async function loadMe(early){
     person || S ? sb.from("payments").select("id,booking_id,learner_id,teacher_id,school_id,starts_at,attendee_name,title,amount_cents,fee_cents,status,refund_reason,refund_hours,created_at").order("created_at",{ascending:false}).limit(300) : none,
     loadAlerts(), S ? loadSchoolExtras() : null, A.admin ? loadAdmin() : null]);
   if(!same()) return;
-  A.kidCheck = gc.data || {}; A.adash = ad.error ? null : ad.data; A.tnote = tn.error ? null : tn.data; A.mySchool = ms.data || null; A.tdocs = td;
+  const parent=A.learner && A.learner.role==="parent"; A.kidCheck = parent && gc.data || {}; A.holds = !parent && gc.data || {}; A.adash = ad.error ? null : ad.data; A.tnote = tn.error ? null : tn.data; A.mySchool = ms.data || null; A.tdocs = td;
   A.notes = {}; (nt.data||[]).forEach(x=>{ A.notes[x.booking_id]=x }); A.contacts = mc.data || [];
   A.alertEmail = !np.data || np.data.email !== false; A.payWait = pw.data ? pw.data.country : null; A.payout = po.data || null; A.pays = py.data || [];
   A.full = true;
@@ -458,11 +470,18 @@ function threadView(c){
           <div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(m.body)}</div><div class="small muted" style="margin-top:2px">${mine?"You":esc(c.other_name||"")} · ${fmtDay(w)}, ${fmtTime(w)}</div></div>` }).join("")
         :`<p class="muted" style="margin:0">No messages yet. Say hello.</p>`}
       <span id="msgend"></span></div>
-    <form id="msgf" novalidate onsubmit="event.preventDefault();sendMsg(this,'${c.other_id}')" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
+    ${msgHold(c)||`<form id="msgf" novalidate onsubmit="event.preventDefault();sendMsg(this,'${c.other_id}')" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
       <label class="field" style="flex:1;min-width:220px">Your message<textarea name="body" id="msg-body" rows="2" maxlength="2000"></textarea></label>
-      <button class="btn">Send</button></form>
-    <p class="small muted" style="margin:8px 0 0">For everyone's safety, phone numbers, email addresses and other apps can't be shared here.${A.teacher?"":` Something wrong? <a href="#/teacher/${c.other_id}">Report this teacher</a> from their page.`}</p>
+      <button class="btn">Send</button></form>`}
+    <p class="small muted" style="margin:8px 0 0">For everyone's safety, phone numbers, email addresses and other apps can't be shared here.${A.teacher?"":` Something wrong? <a href="#/teacher/${c.other_id}">Report this teacher</a> from their page, or <a href="#/help">write to us</a>.`}${A.teacher?` Worried about something? <a href="#/help">Write to us</a>.`:""}</p>
   </div>`;
+}
+// why writing is closed. The server decides; a teacher is never told the reason.
+function msgHold(c){
+  const h=A.holds||{}, box=(t,b="")=>`<div class="notice" role="status" style="margin-top:12px">${t}${b?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${b}</div>`:""}</div>`, help=`<a class="btn sm ghost" href="#/help">Write to SeastackSchool</a>`;
+  if(A.teacher) return (h.closed||[]).includes(c.other_id)?box("You cannot write to this account at the moment. Your earlier messages stay here. For a question about a lesson, write to us.",help):"";
+  if(h.mine==="minor") return box("Students under 18 do not write to a teacher in private. A parent or legal guardian can write from a parent account. Your earlier messages stay here.",help);
+  return h.mine?box("To write to a teacher, first add your full date of birth. Only SeastackSchool sees it, never the teacher. Your earlier messages stay here.",`<a class="btn sm" href="#/account">Add my date of birth</a>${help}`):"";
 }
 async function loadThread(other){
   let q = sb.from("messages").select("*").order("created_at").limit(300);
@@ -758,7 +777,7 @@ function guardianBox(){
     ${wait.map(x=>`<div class="lesson"><div style="flex:1;min-width:220px"><b>${esc(x.parent||"(no name)")}</b> says: ${x.relation==="parent"?"parent":"legal guardian"} of <b>${esc(x.child)}</b>${x.birth_year?", born "+x.birth_year:""}<div class="small muted" style="overflow-wrap:anywhere">${esc(x.email||"")} · ${esc(x.country||"no country")} · account since ${new Date(x.parent_since).toLocaleDateString()} · asked ${new Date(x.declared_at).toLocaleDateString()}</div>
       <input id="gw-${x.child_id}" maxlength="300" aria-label="How you checked ${esc(x.parent||"this parent")}, or the reason for no" placeholder="How you checked it, or the reason for no" style="width:100%;margin-top:8px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"></div><div class="acts"><button class="btn sm" onclick="decideGuardian('${x.child_id}',true)">Confirm</button><button class="btn sm ghost" onclick="decideGuardian('${x.child_id}',false)">Not confirmed</button></div></div>`).join("")||`<p class="small">No parent is waiting.</p>`}
     ${done.length?`<details><summary class="small">Decided (${done.length})</summary>${done.map(x=>`<p class="small">${esc(x.parent||"(no name)")}, ${esc(x.child)}: ${x.status==="confirmed"?"confirmed":"not confirmed"}${x.decided_at?", "+new Date(x.decided_at).toLocaleDateString():""}. ${esc(x.method||x.note)} ${x.status==="confirmed"?`<button class="btn sm ghost" onclick="withdrawGuardian('${x.child_id}')">${A.gw===x.child_id?"Press again to withdraw":"Withdraw"}</button>`:""}</p>`).join("")}</details>`:""}
-    ${A.boss?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><input id="sg-why" maxlength="300" aria-label="Reason" placeholder="Reason (needed)" style="flex:1;min-width:180px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><button class="btn sm ghost" onclick="pauseMinors(${!s.minors_paused})">${s.minors_paused?"Allow bookings for children again":"Emergency: stop new bookings for children"}</button></div><p class="small muted">This stops new lessons for children only. Lessons already booked stay; cancel those in Bookings.</p>`:""}
+    ${A.boss?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><input id="sg-why" maxlength="300" aria-label="Reason" placeholder="Reason (needed)" style="flex:1;min-width:180px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"><button class="btn sm ghost" onclick="pauseMinors(${!s.minors_paused})">${s.minors_paused?"Allow bookings for children again":"Emergency: stop new bookings for children"}</button></div><p class="small muted">This stops new lessons for children only. Lessons already booked stay; cancel those in Bookings.</p><p class="small" style="margin-top:10px">Private messages with students under 18 or of unknown age: <b>${s.hold_minor_messages?"stopped":"ALLOWED"}</b>. <button class="btn sm ghost" onclick="holdMessages(${!s.hold_minor_messages})">${s.hold_minor_messages?"Allow them (removes a protection)":"Stop them"}</button></p>`:""}
   </details>`;
 }
 async function decideGuardian(id, ok, why){
@@ -766,6 +785,7 @@ async function decideGuardian(id, ok, why){
   await loadAdmin(); toast(ok?"Confirmed. The parent has been told.":"Saved. The parent has been told why."); render();
 }
 function withdrawGuardian(id){ if(A.gw!==id){ A.gw=id; return render() } A.gw=null; decideGuardian(id,false,"The check was withdrawn by staff. Write to us from the Help page.") }
+async function holdMessages(on){ const w=$("#sg-why").value.trim(); if(w.length<5) return toast("Write the reason first"); const r=await sb.rpc("boss_safeguard",{p_pause:null,p_hold_messages:on,p_reason:w}); if(r.error) return toast(r.error.message); await loadAdmin(); toast(on?"Private messages with students under 18 are stopped":"Private messages with students under 18 are allowed"); render() }
 async function pauseMinors(on){ const w=$("#sg-why").value.trim(); if(w.length<5) return toast("Write the reason first"); const r=await sb.rpc("boss_safeguard",{p_pause:on,p_hold_messages:null,p_reason:w}); if(r.error) return toast(r.error.message); await loadAdmin(); toast(on?"New lessons for children are stopped":"Children can be booked again"); render() }
 // the parent's side: one short declaration for each child
 function kidCheckBox(k){
@@ -1145,7 +1165,7 @@ async function authSubmit(f){
   let error=null;
   try{
     if(A.mode==="signup"){
-      const r = await sb.auth.signUp({email,password:f.password.value,options:{data:{full_name:f.full_name.value.trim(),account_type:f.kind.value,accepted_terms_at:new Date().toISOString(),ref:storedRef(),pitch:f.kind.value==="affiliate"?f.pitch.value.trim():null,school_name:f.kind.value==="school"?f.school_name.value.trim():null,school_code:f.kind.value==="teacher"?(f.school_code.value.trim()||null):null,birth_date:born||null,country:f.kind.value==="affiliate"?null:(f.country.value||null)},emailRedirectTo:back}});
+      const r = await sb.auth.signUp({email,password:f.password.value,options:{data:{full_name:f.full_name.value.trim(),account_type:f.kind.value,accepted_terms_at:new Date().toISOString(),ref:storedRef(),invite:["student","parent"].includes(f.kind.value)?storedInvite():null,pitch:f.kind.value==="affiliate"?f.pitch.value.trim():null,school_name:f.kind.value==="school"?f.school_name.value.trim():null,school_code:f.kind.value==="teacher"?(f.school_code.value.trim()||null):null,birth_date:born||null,country:f.kind.value==="affiliate"?null:(f.country.value||null)},emailRedirectTo:back}});
       error=r.error;
       if(!error && !r.data.session){ A.mode="signin"; A.msg=`We sent a confirmation link to ${email}. Open it, then sign in here.` }
     } else if(A.mode==="forgot"){

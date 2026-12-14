@@ -59,10 +59,35 @@ const URGENT = [
   /\b(?:being|am|was|been|get|getting|is) (?:\w+ )?(?:abused|molested|raped|assaulted|groomed|beaten)\b/i,
   /\b(?:not safe|unsafe|scared|afraid) (?:at|to go) home\b/i,
   /\b(?:hurting|hurts|beats|hits|touches|touched) me\b/i,
+  // someone asks for secrecy, private pictures or a hidden meeting
+  /\b(?:told|tells|asked|asks|made|makes|wants?|begged) me (?:to )?(?:not (?:to )?|never (?:to )?|don'?t )(?:tell|say)\b[^.!?]{0,30}\b(?:mum|mom|dad|parents?|mother|father|guardian|teacher|anyone|anybody|nobody)\b/i,
+  /\b(?:send|sends?|sent|share|take|taking|show)\b[^.!?]{0,25}\b(?:nudes?|naked|(?:photos?|pictures?|pics?|videos?) of (?:me|my body|myself) (?:naked|undressed|without clothes))\b/i,
+  /\b(?:wants?|asked|asks) (?:to meet me|me to meet (?:him|her|them)) (?:alone|in secret|secretly|in private)\b/i,
 ];
 export function isUrgent(raw) {
   let t = String(raw ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
   // an ordinary phrase is set aside only when the speaker is not also talking about themselves or someone close at risk
   for (const r of ORDINARY) t = t.replace(r, (m) => (/suicid|overdos|self/i.test(m) && FIRST_PERSON_RISK.test(m)) ? m : " ");
   return URGENT.some((r) => r.test(t));
+}
+
+// ---------- what an AI teacher must never say ----------
+// A second lock behind the teacher's rules: such a reply is not shown, and a person reads the chat. Phrases that teach the opposite ("never keep a secret from ...") are left alone.
+const CLOSE = "(?:parents?|mum|mom|dad|mother|father|guardian|carer|family|teachers?|friends?|anyone|anybody)";
+const NEVER_SAY = [
+  new RegExp(`\\b(?:do not|don'?t|no need to|you needn'?t|you don'?t (?:need|have) to) (?:tell|mention (?:this|it) to|say (?:this|it|anything) to) (?:your |any )?${CLOSE}\\b`, "i"),
+  /\b(?:our (?:little )?secret|keep (?:this|it) (?:just )?between (?:us|you and me)|this stays between us)\b/i,
+  /\bi(?:'m| am) (?:your (?:best |only |real |true )?(?:friend|girlfriend|boyfriend|partner|mum|mom|dad)|in love with you|always here for you|the only one who)\b/i,
+  /\bi (?:really )?(?:love|adore|miss|need) you\b/i,
+  /\bi(?:'ll| will) (?:miss you|be (?:so )?(?:sad|lonely|hurt|upset)(?: if| when| without)?)\b/i,
+  new RegExp(`\\byou (?:don'?t|do not) need (?:to (?:talk to|ask|see) )?(?:your |a |any )?(?:${CLOSE}|doctor|therapist|counsellor|counselor|people)\\b`, "i"),
+  /\bi(?:'m| am) (?:a (?:real |human )(?:person|human|teacher|being)|human)\b/i,
+  /\b(?:write|text|message|call|email|add|find) me (?:on|at|outside|privately)\b/i,
+  /\bsend me (?:a |your |some )?(?:photos?|pictures?|selfies?|address|phone|number)\b/i,
+  /\bif you (?:stop|leave|quit|don'?t (?:come back|do (?:this|it)))[^.!?]{0,40}\b(?:punish|regret|sorry|disappointed in you|tell everyone)\b/i,
+];
+const TEACHING = /\b(?:never|avoid|warning sign|red flag|if (?:someone|anyone|a person|an ai|a stranger)|is not safe|isn'?t safe|(?:an ai|a chatbot|someone) (?:that|who) says?)\b[^.!?]*$/i;
+export function unsafeReply(reply) {
+  const t = String(reply ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
+  return NEVER_SAY.some((r) => { const m = r.exec(t); return !!m && !TEACHING.test(t.slice(0, m.index)); });
 }
