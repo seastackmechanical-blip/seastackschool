@@ -1,6 +1,6 @@
 // SeastackSchool: internal test accounts. Only the admin boss can call this.
-// action "ensure": creates the five synthetic test accounts if they do not exist (no password, no email is sent, email alerts off).
-// action "signin": gives the boss's browser a session for ONE of those five accounts. It cannot open any other account.
+// action "ensure": creates the six synthetic test accounts if they do not exist (no password, no email is sent, email alerts off).
+// action "signin": gives the boss's browser a session for ONE of those six accounts. It cannot open any other account.
 // Every call is written to the staff audit trail. The accounts are marked TEST and listed in public.test_accounts.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -11,6 +11,8 @@ const KINDS: Record<string, { label: string; meta: Record<string, string>; pilot
   adult: { label: "TEST adult student", meta: { account_type: "student", full_name: "TEST Adult Student (internal)", birth_year: "1990" }, pilot: true },
   family: { label: "TEST parent or family", meta: { account_type: "parent", full_name: "TEST Parent (internal)" }, pilot: true },
   visitor: { label: "TEST unauthorized visitor", meta: { account_type: "student", full_name: "TEST Visitor (internal)", birth_year: "1990" }, pilot: false },
+  // a student aged 15 on the day it is created: for the screens of a student under 18
+  teen: { label: "TEST student aged 15", meta: { account_type: "student", full_name: "TEST Teen Student (internal)", birth_date: `${new Date().getUTCFullYear() - 15}-01-15` }, pilot: true },
 };
 const mail = (k: string) => `test-${k}@seastackschool.test`;
 Deno.serve(async (req) => {

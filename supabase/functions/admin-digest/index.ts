@@ -11,6 +11,8 @@ const json = (body: unknown, status = 200) =>
 
 const LABELS: Record<string, [string, string]> = {
   teachers: ["teacher waiting for approval", "teachers waiting for approval"],
+  classes: ["class held by the automatic check", "classes held by the automatic check"],
+  parents: ["parent waiting for a check before a child's first lesson", "parents waiting for a check before a child's first lesson"],
   schools: ["school waiting for review", "schools waiting for review"],
   affiliates: ["affiliate waiting for approval", "affiliates waiting for approval"],
   disputes: ["disputed attendance mark", "disputed attendance marks"],

@@ -2024,6 +2024,7 @@ function attentionPanel(){
   const items=[
     [A.boss?(A.reqs||[]).filter(q=>q.status==="pending" && !q.mine).length:0,"request","requests","from an admin for your decision",go("requests")],
     [a.teachers,"teacher","teachers","waiting for approval",go("teachers","A.filter='pending';")],
+    [a.parents,"parent","parents","waiting for a check before a child's first lesson",go("classes")],
     [a.classes,"class","classes","held by the automatic check",go("classes","A.cfilter='pending';")],
     [a.qualifications,"qualification","qualifications","waiting for you to verify the document",go("teachers","A.filter='all';")],
     [a.schools,"school","schools","waiting for review",go("schools","A.sfilter='pending';")],
