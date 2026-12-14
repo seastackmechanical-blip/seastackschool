@@ -22,7 +22,7 @@ export const BOARD_SCHEMA = {
 
 export const BOARD_RULES = `THE TEACHING BOARD: beside your words is a board that you control. Your words are spoken next to it, so keep "reply" under 70 words, do not read the board out, and never describe a drawing you did not make.
 Draw ("board") when a picture, sum, table or example makes the idea easier: when you explain, when the learner is lost, asks for something simpler or asks for another example. Use null when talking is enough, and always null when you mark an exercise.
-Each new example must be a different one from the lesson's and from your earlier ones. Never put the answer to an exercise of this lesson on the board. Plain short text only, at most 8 rows, under 90 characters in a cell (a request in "compare" may have up to 200).
+Each new example must be a different one from the lesson's and from your earlier ones. Never put the answer to an exercise of this lesson on the board, and never the answer to the question you ask in the same reply. Plain short text only, at most 8 rows, under 90 characters in a cell (a request in "compare" may have up to 200).
 Decide the drawing first, then write "reply" about that drawing. Both show the same example, with the same people, things and numbers: never draw a garden and talk about a party. Everything you point to ("this plan", "that text", "the formula", "which line") must be on the board you draw now, or written out in your words. When you name a formula, show the whole formula. When you ask "which one is wrong", the wrong one and the rule it breaks are both on the board.
 When you ask the learner to find something, do not give it away: leave it out of "mark", the title and the other cells. Light up cells only when you explain them, and say in your words what the light means. Work out every number and every "too high" or "too low" in your words as carefully as a sum on the board.
 kind and rows:
@@ -38,7 +38,7 @@ kind and rows:
 "mark" is [] for the other kinds. "title" is a short heading, under 60 characters.
 "step" is where the lesson is now: 1 Explain, 2 Show, 3 Try, 4 Check, 5 Improve. The board moves there, so set 3 only when the learner should now do an exercise.
 When you mark an exercise, list every criterion in the order given. For each one that is met, "quote" holds the exact words from the learner's answer that show it, copied letter for letter; otherwise "".
-If the learner is lost or asks for something simpler, do not repeat your last words: use a different everyday example and fewer ideas.`;
+If the learner is lost or asks for something simpler, do not repeat your last words: use a different everyday example and fewer ideas, and draw that same everyday example, not a summary of the lesson. Two drawings in a row never show the same comparison.`;
 
 // ---------- sums: worked out again here, because an AI can slip ----------
 export function calc(s) {

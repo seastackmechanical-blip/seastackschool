@@ -320,7 +320,7 @@ main#app .page{padding-bottom:40px}
 <meta name="apple-mobile-web-app-title" content="SeastackSchool">
 <style>.logo .logomark{width:34px;height:34px;border-radius:9px;display:block;flex:none}.seal{width:84px;height:84px;border-radius:20px;flex:none}@media(max-width:400px){header.top .logo{font-size:23px;gap:8px}header.top .logo .logomark{width:30px;height:30px}header.top .wrap{gap:10px}}
 /* Keyboard, screen reader and touch (WCAG 2.2 AA is the target). */
-:focus-visible{outline:3px solid #5b3fb5;outline-offset:2px}h1:focus,h2:focus,#app:focus{outline:none}
+:focus-visible{outline:3px solid #5b3fb5;outline-offset:2px}h1:focus,h2:focus,#app:focus{outline:none}h1.sr:focus{position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0)}
 .sr:focus{width:auto;height:auto;clip:auto;overflow:visible;left:12px;top:8px;z-index:60;background:#fff;color:#4d349d;padding:10px 16px;border-radius:8px;border:2px solid #5b3fb5}
 .field :is(input,select,textarea):focus-visible{outline:3px solid #5b3fb5;outline-offset:1px}
 body:not(.sc-on) #app :is(input:not([type=radio]):not([type=checkbox]):not([type=file]),select,textarea){border-color:#8b829c!important}body:not(.sc-on) #app [aria-invalid=true]{border-color:#b23a52!important}
@@ -887,8 +887,8 @@ $("#dlg").addEventListener("close",()=>{ if(BK.step==="done") render() });
 <script src="accounts.js?v=60"></script>
 <script src="tutor.js?v=16"></script>
 <link rel="stylesheet" href="school.css?v=16">
-<script src="classroom.js?v=13"></script>
-<script src="live.js?v=14"></script>
+<script src="classroom.js?v=14"></script>
+<script src="live.js?v=15"></script>
 <script src="exam.js?v=4"></script>
 <script src="school.js?v=9"></script>
 <script src="market.js?v=28"></script>

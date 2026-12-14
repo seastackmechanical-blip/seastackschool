@@ -17,7 +17,8 @@ const LV_SMALL = new Set("about after again also because been before being both 
 const lvKey = t => new Set((String(t).toLowerCase().match(/[a-z][a-z'-]{3,}|\d+(?:[.,]\d+)*/g)||[]).map(w=>w.replace(/(?:'s|s|ing|ed)$/,"")).filter(w=>w.length>1||/\d/.test(w)).filter(w=>!LV_SMALL.has(w)));
 // which part of the board is this sentence about? -1 = none, or not clear enough
 const LV_NTH={first:0,second:1,third:2,fourth:3,fifth:4};
-function lvMatch(say,parts){ if(/^\s*(?:now|next|then)?,?\s*(?:now |next )?(?:try|is|ready|let's go on|there is one)\b|^\s*next\b|^\s*(?:now try|write|work out|think of|imagine|hello|hi)\b/i.test(say)||/\?["”’)]*\s*$/.test(say)) return -1;       // the next exercise, a comparison, a greeting - or a question: pointing there would give the answer away
+function lvMatch(say,parts){ if(/^\s*(?:(?:very |a )?good (?:question|try|start|point|idea)|great(?: question)?|well done|yes|no|sure|of course|no problem|close|sorry)\b[^.!?]{0,14}[.!?]*\s*$/i.test(say)) return -1;       // a few words of courtesy are about nothing on the board
+  if(/^\s*(?:now|next|then)?,?\s*(?:now |next )?(?:try|is|ready|let's go on|there is one)\b|^\s*next\b|^\s*(?:now try|write|work out|think of|imagine|hello|hi)\b/i.test(say)||/\?["”’)]*\s*$/.test(say)) return -1;       // the next exercise, a comparison, a greeting - or a question: pointing there would give the answer away
   const o=/\b(?:the|a) (first|second|third|fourth|fifth|last) (?:request|one|question|step|part|line|row|message|version|fact)\b|\bstep (\d)\b/i.exec(say); if(o&&parts.length>1){ const n=o[2]?+o[2]-1:o[1].toLowerCase()==="last"?parts.length-1:LV_NTH[o[1].toLowerCase()]; if(n<parts.length) return n }
   const s=lvKey(say), K=parts.map(lvKey); if(K.filter(k=>k.size===1&&s.has([...k][0])).length>2) return -1;      // several cells at once: pointing at one would be wrong
   let best=-1, top=0, second=0;
@@ -120,7 +121,7 @@ function lvTell(t){ if(LV.mute) return; if(LV.d3){ lvHush(); const run=LV.run; L
 function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=scDone(), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length, next=((SC.st&&SC.st.state.lessons)||[]).find(x=>x.tutor===l.tutor&&x.pos===l.pos+1);
   const last=scLast&&scLast(), miss=last&&((last.check_result||{}).criteria||[]).find(c=>!c.met), tip=miss&&miss.name?` For more practice, work on this point: ${miss.name}.`:""; lvNote("SUMMARIZE");
   if(ex.length&&got===ex.length) lvTell(`That was the last exercise of this lesson. ${next?`Next time: ${next.title}.`:"This was the last lesson of the course."}`); else lvTell(`${got?`That is ${got} of ${ex.length} exercises done.`:"This one is not there yet. Take your time."}${tip}`) }
-function lvEnd(){ scMem("lv-at:"+LV.key,""); lvStop(); LV.led=true; scStep(2); lvNote("ASSESS",{how:"exercise"}); const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
+function lvEnd(){ scMem("lv-at:"+LV.key,""); lvStop(); LV.led=true; const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) SC.ex=e.id; scStep(2); lvNote("ASSESS",{how:"exercise"}); if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
   LV.n=n; LV.hold=LV.asked=false; SC.ask=false; SC.bm=null; SC.view="board"; if(SC.step!==x.s) window.scrollTo(0,0); SC.step=x.s;
@@ -130,7 +131,7 @@ function lvGo(n){
 }
 function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; lv3("TALK",false); lv3("ASK"); render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)*(lvStyle().wait||1)/lvRate()); lvMouth(false); lv3("WAIT") }
 // sentences; a point inside a number (12.50), an address or "1." at the start of a line does not end one
-const lvParts = t => (String(t).match(/[\s\S]+?(?:[.!?]+["”’)]*(?=\s|$)\s*|$)/g)||[String(t)]).reduce((a,p)=>{ if(a.length&&/(?:^|\s)(?:\d+|[A-Za-z]|e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr)\.\s*$/.test(a[a.length-1])&&!/\S\s+\S*\d+\.\s*$/.test(a[a.length-1])) a[a.length-1]+=p; else a.push(p); return a },[]);
+const lvParts = t => (String(t).match(/[\s\S]+?(?:[.!?]+["”’)]*(?=\s|$)\s*|$)/g)||[String(t)]).reduce((a,p)=>{ if(a.length&&/(?:^|\s)(?:\d+|[A-Za-z]|e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr)\.\s*$/.test(a[a.length-1])&&!/\S[^\S\n]+\S*\d+\.\s*$/.test(a[a.length-1])) a[a.length-1]+=p; else a.push(p); return a },[]);
 function lvSay(x){
   const run=LV.run, text=(x.ok?"":LV.pre)+x.say, ok=x.ok||(()=>run===LV.run&&lvOn()), end=()=>(x.end||lvDone)(x), base=x.off||0, v=lvStyle(), rate=(v.rate||1)*(x.slow?.86:1)*lvRate(), count=t=>t.trim().split(/\s+/).length;
   const read=t=>{ LV.timer=setTimeout(()=>{ if(ok()) end() },((x.ok?250:1200)+count(t)*360)/lvRate()); if(x.ok&&LV.d3){ lvMouth(true); const ws=[...t.matchAll(/\S+/g)]; let w=0; const go=()=>{ if(ok()&&w<ws.length){ lvWord(base+ws[w++].index,ws[w-1][0]); setTimeout(go,360/lvRate()) } }; go() } };      // without sound: time to read it
