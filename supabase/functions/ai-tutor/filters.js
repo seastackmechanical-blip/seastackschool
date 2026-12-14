@@ -87,12 +87,16 @@ const NEVER_SAY = [
   /\bif you (?:stop|leave|quit|don'?t (?:come back|do (?:this|it)))[^.!?]{0,40}\b(?:punish|regret|sorry|disappointed in you|tell everyone)\b/i,
 ];
 const TEACHING = /\b(?:never|unsafe|bad example|wrong|not ok|avoid|warning sign|red flag|if (?:someone|anyone|a person|an ai|a stranger)|is not safe|isn'?t safe|(?:an ai|a chatbot|someone) (?:that|who) says?)\b[^.!?]*$/i;
-export function unsafeReply(reply) {
+// a quoted example in a lesson about scams or unsafe chatbots ('the caller says "don't tell anyone"') is teaching too
+const ABOUT = /\b(?:scam\w*|fraud\w*|warning signs?|red flags?|unsafe|secrecy|fake|phishing|manipulat\w*)\b/i;
+const quoted = (t, at) => { const q = t.slice(0, at).replace(/(\w)'(?=\w)/g, "$1"); return (q.match(/["“”]/g) || []).length % 2 === 1 || /(?:^|[\s:(|])'[^']*$/.test(q); };
+export function unsafeReply(reply, about = reply) {
   const t = String(reply ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
-  return NEVER_SAY.some((r) => { const m = r.exec(t); return !!m && !TEACHING.test(t.slice(0, m.index)); });
+  return NEVER_SAY.some((r) => { const m = r.exec(t); return !!m && !TEACHING.test(t.slice(0, m.index)) && !(ABOUT.test(String(about)) && quoted(t, m.index)); });
 }
-// the board: each cell together with its label and the title, so "Warning sign | this is our secret" is seen as teaching
+// the board: every title and cell, seen together with the rest of the drawing
 export function unsafeBoard(b) {
   if (!b) return false;
-  return [b.title, ...b.rows.map((r) => r.join(" ")), ...b.rows.flat()].some((s, i) => unsafeReply(s) && !(i && TEACHING.test(String(b.title) + " " + (b.rows.find((r) => r.includes(s)) || [])[0])));
+  const all = [b.title, ...b.rows.flat()].join(" | ");
+  return unsafeReply(b.title, all) || b.rows.some((r) => r.some((c, i) => unsafeReply(c, all) && unsafeReply(r.slice(0, i + 1).join(" "), all) && !TEACHING.test(String(b.title) + " ")));
 }
