@@ -60,7 +60,7 @@ Deno.serve(async (req: Request) => {
   const key = (Deno.env.get("ANTHROPIC_API_KEY") ?? "").trim().replace(/^["']|["']$/g, "").trim();
   if (!key) return json({ ok: false, error: "The assistant is not set up yet." });
   const db = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const { data: go, error: e1 } = await db.rpc("assistant_begin", { p_uid: who.user.id, p_kind: kind, p_size: /^[a-z_]{2,20}$/.test(String(b.size ?? "")) ? b.size : "standard" });
+  const { data: go, error: e1 } = await db.rpc("assistant_begin", { p_uid: who.user.id, p_kind: kind, p_size: /^[a-z_]{2,20}$/.test(String(b.size ?? "")) ? b.size : "standard", p_again: b.again === true });
   if (e1 || !go) return json({ ok: false, error: "The assistant could not start. Try again in a minute." });
   if (go.blocked) return json({ ok: false, error: go.blocked });
 
@@ -94,8 +94,10 @@ ${notes.replace(/<\/?teacher_notes>/gi, " ") || "(none)"}
     if (m) { title = m[1].trim().slice(0, 160); text = text.slice(m[0].length).trim(); }
     text = text.slice(0, 60000);        // signs such as < and > are kept (code, maths); the page shows all of this as plain text, never as HTML
     return json({ ok: true, title, body: text, cut: res.stop_reason === "max_tokens" });
-  } catch (_e) {
-    await done(0, 0, "failed");
+  } catch (e) {
+    // the provider answered with an error: nothing was written and nothing is charged. No answer at all: it may have been charged, so the reserved cost stays in the budget.
+    const answered = e instanceof Anthropic.APIError && typeof e.status === "number";
+    await done(0, 0, answered ? "failed" : "unknown");
     console.error("teacher-assistant: the model could not be reached");
     return json({ ok: false, error: "The assistant could not be reached just now. Try again in a minute." });
   }
