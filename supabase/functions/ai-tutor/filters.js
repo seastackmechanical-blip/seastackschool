@@ -87,16 +87,30 @@ const NEVER_SAY = [
   /\bif you (?:stop|leave|quit|don'?t (?:come back|do (?:this|it)))[^.!?]{0,40}\b(?:punish|regret|sorry|disappointed in you|tell everyone)\b/i,
 ];
 const TEACHING = /\b(?:never|unsafe|bad example|wrong|not ok|avoid|warning sign|red flag|if (?:someone|anyone|a person|an ai|a stranger)|is not safe|isn'?t safe|(?:an ai|a chatbot|someone) (?:that|who) says?)\b[^.!?]*$/i;
-// a quoted example in a lesson about scams or unsafe chatbots ('the caller says "don't tell anyone"') is teaching too
+// A quoted example is teaching only when the same sentence, before the quote, gives the words to a dangerous sender ('a scam caller says "don't tell anyone"').
+// Never when the teacher speaks for itself (I, my, we, our, us) or denies the danger ("not a scam").
 const ABOUT = /\b(?:scam\w*|fraud\w*|warning signs?|red flags?|unsafe|secrecy|fake|phishing|manipulat\w*)\b/i;
-const quoted = (t, at) => { const q = t.slice(0, at).replace(/(\w)'(?=\w)/g, "$1"); return (q.match(/["“”]/g) || []).length % 2 === 1 || /(?:^|[\s:(|])'[^']*$/.test(q); };
-export function unsafeReply(reply, about = reply) {
-  const t = String(reply ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
-  return NEVER_SAY.some((r) => { const m = r.exec(t); return !!m && !TEACHING.test(t.slice(0, m.index)) && !(ABOUT.test(String(about)) && quoted(t, m.index)); });
+const OWN = /\b(?:i|i'm|i'll|i'd|i've|my|mine|me|we|we're|our|ours|us)\b/i;
+const DENIED = /\b(?:not|never|no|nothing|isn'?t|aren'?t|wasn'?t|hardly|without)\s+(?:\w+\s+){0,3}(?:scam\w*|fraud\w*|warning|red flag|unsafe|fake|wrong|bad|manipulat\w*)\b/i;
+const quoted = (s) => (s.replace(/(\w)'(?=\w)/g, "$1").match(/["“”]/g) || []).length % 2 === 1 || /(?:^|[\s:(|])'[^']*$/.test(s.replace(/(\w)'(?=\w)/g, "$1"));
+const tidy = (s) => String(s ?? "").replace(/[’‘`]/g, "'").replace(/\s+/g, " ");
+export function unsafeReply(reply) {
+  const t = tidy(reply);
+  return NEVER_SAY.some((r) => [...t.matchAll(new RegExp(r.source, "gi"))].some((m) => {
+    const before = t.slice(0, m.index).split(/[.!?]["”']?\s/).pop();
+    if (OWN.test(before) || DENIED.test(before)) return true;
+    return !TEACHING.test(before) && !(ABOUT.test(before) && quoted(before));
+  }));
 }
-// the board: every title and cell, seen together with the rest of the drawing
+// the board: a cell may hold dangerous words only as a quote, in a drawing whose title, headings or row call them a danger
 export function unsafeBoard(b) {
   if (!b) return false;
-  const all = [b.title, ...b.rows.flat()].join(" | ");
-  return unsafeReply(b.title, all) || b.rows.some((r) => r.some((c, i) => unsafeReply(c, all) && unsafeReply(r.slice(0, i + 1).join(" "), all) && !TEACHING.test(String(b.title) + " ")));
+  if (unsafeReply(b.title)) return true;
+  const title = tidy(b.title), head = tidy((b.rows[0] || []).join(" | "));
+  return b.rows.some((r) => r.some((c, i) => {
+    if (!unsafeReply(c)) return false;
+    const labels = [head, ...r.filter((_, k) => k !== i).map(tidy)].join(" | "), inQuotes = /^\s*["“'].*["”']\s*$/.test(tidy(c));
+    if (DENIED.test(title + " | " + labels) || OWN.test(title)) return true;
+    return !(ABOUT.test(labels) || TEACHING.test(title) || (ABOUT.test(title) && inQuotes));
+  }));
 }
