@@ -158,5 +158,7 @@ body.sc-on{background:#fff}
 /* staff tables */
 .sc .tb{width:100%;border-collapse:collapse;font-size:.92rem;min-width:640px} .sc .tb th,.sc .tb td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(23,18,58,.12);vertical-align:top}
 
-.sc .lv-hid{visibility:hidden}
+.sc .lv-hid{visibility:hidden} .sc .canvas :is(td,.draw,.pt,li,pre.code){scroll-margin:70px 24px 40px}
 .sc .board:has(.lv3w){position:relative;display:flex;flex-direction:column} .sc .board:has(.lv3w)>.canvas{order:1} .sc .board:has(.lv3w)>.teach{order:2} .sc .board:has(.lv3w)>:not(.five,.canvas,.teach){order:3} .sc .lv3d.lv3w{position:absolute;left:0;right:0;top:52px;width:auto;height:430px;margin:0;pointer-events:none;z-index:3} .sc .board:has(.lv3w) .canvas{padding-left:250px;min-height:430px} .sc .board:has(.lv3w) .teach{position:relative;z-index:4} .sc .board:has(.lv3w) .teach .lv3w{top:auto;bottom:calc(100% - 26px);z-index:-1} .sc .board:has(.lv3w) .bub{border-radius:18px}
+/* live teaching on a phone: the teacher and the spoken words stay in sight while the board moves below them */
+@media(max-width:900px){.sc .board:has(.lv-words){overflow:clip} .sc .board .teach:has(.lv-words):not(:has(form)){position:sticky;top:0;z-index:5;background:#fff;padding-bottom:8px;box-shadow:0 8px 12px -10px rgba(21,16,47,.4)} .sc .teach:not(:has(form)) .lv-words{max-height:4.8em} .sc .canvas :is(td,.draw,.pt,li,pre.code){scroll-margin:190px 16px 100px}}

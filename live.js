@@ -32,32 +32,43 @@ function lvDirect(m){ const k=m.check_result||{}, parts=lvParts(String(m.body||"
   return out }
 const lvSpans = text => { let i=0; return String(text).split(/(\s+)/).map(w=>{ const k=i; i+=w.length; return w.trim()?`<span data-i="${k}">${esc(w)}</span>`:" " }).join("") };
 const lvSpots = () => { const b=$(".sc .canvas"); return b?[...b.querySelectorAll(".draw,td,.pt,.duo>div,.bars>div,ol.flow>li,ul.ideas>li,.check li,li,pre.code")].filter((e,i,A1)=>e.textContent.trim()&&!A1.some(o=>o!==e&&e.contains(o)&&!/^PRE$/.test(o.tagName))):[] };
+// a part of the board that is out of sight comes into view before the teacher points at it; never while the student is typing
+const lvTop = () => { const t=scNarrow.matches&&$(".sc .teach"); return t&&getComputedStyle(t).position==="sticky"?t.offsetHeight+10:60 };       // on a phone the teacher and the words stay at the top
+const lvSee = e => { if(/^(?:INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||"")) return; const r=e.getBoundingClientRect(), s=e.closest(".scroll"), q=s&&s.getBoundingClientRect(); if(r.top<lvTop()||r.bottom>innerHeight-(scNarrow.matches?80:20)||(q&&(r.left<q.left||r.right>q.right+1))) e.scrollIntoView({block:"nearest",inline:"center",behavior:"instant"}); if(LV.d3) lv3Follow() };
 const lvUnmark = () => document.querySelectorAll(".sc .lv-now").forEach(e=>e.classList.remove("lv-now"));
 // the reply is performed: first the drawing, piece by piece, then each sentence with its own movement
 async function lvPerform(id){
   const m=T.msgs.find(x=>x.id===id); if(!m) return; lvHush(); const run=LV.run, ok=()=>run===LV.run&&SC.said&&routeName()==="classroom", plan=lvDirect(m), wait=ms=>new Promise(r=>{ LV.timer=setTimeout(r,ms) }); LV.perf=id; LV.plan=[]; render(); const still=scMem("still");
-  if(plan[0]&&plan[0].acts.includes("DRAW")){ const els=lvSpots(); if(els.length){ if(!still) els.forEach(e=>e.classList.add("lv-hid")); lv3("DRAW"); for(const e of els){ if(!ok()) break; const r=e.getBoundingClientRect(); lv3("POINT",{x:r.left+Math.min(r.width*.7,180),y:r.top+Math.min(r.height/2,30)}); e.classList.remove("lv-hid"); await wait(still?0:Math.min(700,180+e.textContent.length*9)) } els.forEach(e=>e.classList.remove("lv-hid")) } }
+  if(plan[0]&&plan[0].acts.includes("DRAW")){ const els=lvSpots(); if(els.length){ if(!still) els.forEach(e=>e.classList.add("lv-hid")); lv3("DRAW"); for(const e of els){ if(!ok()) break; const r=e.getBoundingClientRect(); lv3("POINT",{x:r.left+Math.min(r.width*.7,180),y:r.top+Math.min(r.height/2,30)}); e.classList.remove("lv-hid"); await wait(still?0:Math.min(700,180+e.textContent.length*9,9000/els.length)) } els.forEach(e=>e.classList.remove("lv-hid")) } }
   for(const x of plan){ if(!ok()) return; lvUnmark(); const spots=lvSpots(), i=x.acts.includes("CARE")&&m.fixed?-1:lvMatch(x.say,spots.map(e=>e.textContent)), acts=x.acts.filter(a=>a!=="DRAW"), main=acts[acts.length-1];
     if(i<0) lv3("HOME"); lv3("LINE",[{act:i>=0&&main!=="ASK"?"POINT":main==="SUMMARIZE"?"SUMMARIZE":"SPEAK"}]); acts.forEach(a=>{ if(a!=="SPEAK"&&a!=="SUMMARIZE") lv3(a) });
-    if(i>=0){ spots[i].classList.add("lv-now"); const r=spots[i].getBoundingClientRect(); if(main!=="ASK") lv3("POINT",{x:r.left+Math.min(r.width/2,160),y:r.top+Math.min(r.height/2,26)}) }
+    if(i>=0){ lvSee(spots[i]); spots[i].classList.add("lv-now"); const r=spots[i].getBoundingClientRect(); if(main!=="ASK") lv3("POINT",{x:r.left+Math.min(r.width/2,160),y:r.top+Math.min(r.height/2,26)}) }
     LV.plan.push({say:x.say.trim(),acts:(x.acts.concat(i>=0?["POINT"]:[])),at:i>=0?spots[i].textContent.trim().slice(0,60):""}); lvNote(acts.join("+")+(i>=0?"+POINT":""),{real:true});
     await new Promise(done=>{ LV.perfDone=done; lvSay({say:x.say,off:x.off,ok,end:done,asks:main==="ASK"}) }); if(!ok()) return; lvMouth(false); if(main==="ASK") lv3("ASK"); await wait((main==="ASK"?650:260)/lvRate()) }
   if(!ok()) return; lvUnmark(); LV.perf=null; const c=m.check_result||{}; lv3(/\?["”’)]*\s*$/.test(m.body)?"LISTEN":"WAIT"); if(c.exercise&&(LV.led||lvOn())) lvSum();
 }
 /* ---------- 3D teacher (test, staff only). The figure only receives classroom actions; see avatar.js ---------- */
-const LV3_FILE = "vendor/3d/model/teacher-test.vrm", lv3Can = () => (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||A.staffer)&&!scMem("still")&&!(navigator.connection&&navigator.connection.saveData);
+const LV3_FILE = "vendor/3d/model/teacher-test.vrm", lv3Can = () => (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||A.staffer)&&!scLite();
 const lv3 = (a,m) => { if(LV.d3&&window.LV3D&&LV3D.ready){ try{ LV3D.act(a,m) }catch(e){} } };
 // the figure's file: on the PC from disk, on the site from the private store that only staff can open. Each teacher may have an own figure (page.style.figure) and own liveliness (page.style.energy).
-async function lv3Url(){ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return LV3_FILE; const f=String(lvStyle().figure||"teacher-test.vrm").replace(/[^a-z0-9.-]/gi,""), r=await sb.storage.from("staff-files").download(f); if(r.error||!r.data) throw new Error("Only staff can open this figure."); return URL.createObjectURL(r.data) }
+async function lv3Url(){ if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return LV3_FILE; const f=String(lvStyle().figure||"teacher-test.vrm").replace(/[^a-z0-9.-]/gi,""); if((LV.d3Files||{})[f]) return LV.d3Files[f]; const r=await sb.storage.from("staff-files").download(f); if(r.error||!r.data) throw new Error("Only staff can open this figure."); LV.d3Files=LV.d3Files||{}; return LV.d3Files[f]=URL.createObjectURL(r.data) }
 // on a wide screen the teacher stands beside the board and walks to it; on a phone the teacher stays in the corner and points
 const lv3Wide = () => matchMedia("(min-width:1000px)").matches;
-const lv3Place = () => { const h=$(".sc .lv3d"); if(!h||!window.LV3D) return; const w=h.classList.contains("lv3w"), sig=w+"x"+h.clientWidth+"x"+h.clientHeight; if(sig!==LV.d3Sig){ LV3D.view(w?"stage":LV.d3View||"upper"); LV3D.place(h); const b=$(".sc .canvas"), r=h.getBoundingClientRect(), left=b?(b.getBoundingClientRect().left+parseFloat(getComputedStyle(b).paddingLeft)-r.left)/r.width:.3; LV3D.stage(w,left*.46,left*.68); LV.d3Sig=sig } else LV3D.place(h) };
+const lv3Place = () => { const h=$(".sc .lv3d"); if(!h||!window.LV3D) return; const w=h.classList.contains("lv3w"), sig=w+"x"+h.clientWidth+"x"+h.clientHeight; if(sig!==LV.d3Sig){ LV3D.view(w?"stage":LV.d3View||"upper"); LV3D.place(h); const b=$(".sc .canvas"), r=h.getBoundingClientRect(), left=b?(b.getBoundingClientRect().left+parseFloat(getComputedStyle(b).paddingLeft)-r.left)/r.width:.3; LV3D.stage(w,left*.46,left*.68); LV.d3Sig=sig } else LV3D.place(h); lv3Follow() };
+// a board taller than the screen: the teacher stays in the part that the student sees
+function lv3Follow(){ const h=$(".sc .lv3w"), b=$(".sc .canvas"); if(!h||!b) return; const foot=h.closest(".teach").getBoundingClientRect().top+26, up=Math.max(0,Math.min(foot-innerHeight+8,foot-b.getBoundingClientRect().top-h.offsetHeight)); h.style.transform=up?`translateY(${-Math.round(up)}px)`:"" }
+addEventListener("scroll",()=>{ if(LV.d3&&!LV.d3Fl){ LV.d3Fl=true; requestAnimationFrame(()=>{ LV.d3Fl=false; lv3Follow() }) } },{passive:true});
 addEventListener("resize",()=>{ if(LV.d3&&routeName()==="classroom"){ clearTimeout(LV.d3Rs); LV.d3Rs=setTimeout(render,300) } });
-const lvFace = (t,size,mood) => { if(LV.d3&&window.LV3D&&LV3D.ready){ Promise.resolve().then(lv3Place); if(mood==="think") lv3("ASSESS"); else if(mood==="happy"&&LV.mood3!=="happy") lv3("PRAISE"); LV.mood3=mood; return `<div class="lv3d ${lv3Wide()?"lv3w":""}" aria-hidden="true"></div>` } return scFace(t,size,null,mood) };
-function lv3Turn(){ if(LV.d3){ LV.d3=false; return render() } LV.d3=true; LV.d3Why="";
-  if(window.LV3D&&LV3D.ready) return render(); LV.d3Wait=true; render();
-  Promise.all([import("./avatar.js?v=7"),lv3Url()]).then(([m,u])=>m.default.ready?m.default:m.default.load(u,{hide:lvStyle().figure_hide||["robo_arm"]})).then(a=>{ window.LV3D=a; a.persona(lvStyle()); LV.d3Wait=false; render(); lv3("LINE",LV.acts) }).catch(e=>{ LV.d3=LV.d3Wait=false; LV.d3Why="The 3D teacher could not start on this device. The drawn teacher is used."; render() }) }
+const lv3Calm = () => !!scMem("still")||matchMedia("(prefers-reduced-motion:reduce)").matches;
+const lvFace = (t,size,mood) => { if(LV.d3&&!scLite()&&window.LV3D&&LV3D.ready){ LV3D.calm(lv3Calm()); Promise.resolve().then(lv3Place); if(mood==="think") lv3("ASSESS"); else if(mood==="happy"&&LV.mood3!=="happy") lv3("PRAISE"); LV.mood3=mood; return `<div class="lv3d ${lv3Wide()?"lv3w":""}" aria-hidden="true"></div>` } return scFace(t,size,null,mood) };
+function lv3Off(why){ LV.d3=LV.d3Wait=false; LV.d3Sig=""; LV.d3Run=(LV.d3Run||0)+1; LV.d3Why=why||""; if(window.LV3D) LV3D.free(); if(routeName()==="classroom") render() }          // the lesson, the voice, the words and the board go on without the figure
+function lv3Turn(){ if(LV.d3) return lv3Off(); LV.d3=true; LV.d3Why=""; const mine=LV.d3Run=(LV.d3Run||0)+1, gone=()=>mine!==LV.d3Run;
+  LV.d3Wait=true; render();
+  Promise.all([import("./avatar.js?v=8"),lv3Url()]).then(([m,u])=>{ if(gone()) throw new Error("stopped"); window.LV3D=m.default; return m.default.load(u,{hide:lvStyle().figure_hide||["robo_arm"]}) }).then(a=>{ a.onfail=()=>lv3Off("The 3D teacher stopped on this device. The lesson goes on with the drawn teacher."); a.persona(lvStyle()); LV.d3Wait=false; render(); lv3("LINE",LV.acts) }).catch(e=>{ if(!gone()) lv3Off("The 3D teacher could not start on this device. The drawn teacher is used.") }) }
 function lv3View(){ const v=["upper","full","board"], n=v[(v.indexOf(LV.d3View||"upper")+1)%3]; LV.d3View=n; LV3D.view(n); render() }
+addEventListener("hashchange",()=>{ if(LV.d3&&!/^#\/classroom/.test(location.hash)) lv3Off() });        // leaving the classroom gives the memory back
+// the student writes an answer: the teacher stops asking and listens
+function lv3Hear(){ if(LV.d3&&window.LV3D&&LV3D.ready&&LV3D.state().pose!=="listen") lv3("LISTEN") }
 const lvNote = (act,more) => { (LV.log=LV.log||[]).push({at:Date.now(),n:LV.n,act,...more}); if(LV.log.length>400) LV.log.shift() };
 // each teacher's way of speaking; a new teacher works without a line here
 // Each teacher's identity is data, kept with the course (page.style), never written into the engine: rate and pitch of the voice, patience (how soon the teacher slows down, how long it waits), and the teacher's own phrases.
@@ -76,7 +87,7 @@ const lvHush = () => { LV.run++; LV.busy=false; LV.quiet=false; if(LV.perf){ LV.
 /* ---------- natural voice (test, staff only): our server speaks the sentence with the voice provider; the key never comes to the browser ----------
    Anything that goes wrong (no key, monthly limit, no connection) switches this lesson back to the device voice at the same sentence. */
 const LV_HEARD = new Map();
-const lvNat = () => LV.nat&&!LV.natOff&&!LV.mute;
+const lvNat = () => LV.nat&&!scLite()&&!LV.natOff&&!LV.mute;
 async function lvAzure(text){
   if(LV_HEARD.has(text)) return new Audio(LV_HEARD.get(text));
   try{ const t0=Date.now(), r=await sb.functions.invoke("teacher-voice",{body:{text,voice:lvStyle().azure_voice}}), b=r.data;
@@ -116,7 +127,8 @@ function lvGo(n){
   LV.busy=true; render(); lvSay(x);
 }
 function lvDone(x){ LV.busy=false; LV.pre=""; if(x.ask){ LV.asked=true; lv3("TALK",false); lv3("ASK"); render(); const b=$("#lv-a"); if(b) b.focus({preventScroll:true}); return } const run=LV.run, w=(LV.acts||[]).find(a=>a.act==="WAIT")||{}; LV.timer=setTimeout(()=>{ if(run===LV.run) lvGo(LV.n+1) },(w.ms||700)*(lvStyle().wait||1)/lvRate()); lvMouth(false); lv3("WAIT") }
-const lvParts = t => t.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g)||[t];
+// sentences; a point inside a number (12.50), an address or "1." at the start of a line does not end one
+const lvParts = t => (String(t).match(/[\s\S]+?(?:[.!?]+["”’)]*(?=\s|$)\s*|$)/g)||[String(t)]).reduce((a,p)=>{ if(a.length&&/(?:^|\s)(?:\d+|[A-Za-z]|e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr)\.\s*$/.test(a[a.length-1])&&!/\S\s+\S*\d+\.\s*$/.test(a[a.length-1])) a[a.length-1]+=p; else a.push(p); return a },[]);
 function lvSay(x){
   const run=LV.run, text=(x.ok?"":LV.pre)+x.say, ok=x.ok||(()=>run===LV.run&&lvOn()), end=()=>(x.end||lvDone)(x), base=x.off||0, v=lvStyle(), rate=(v.rate||1)*(x.slow?.86:1)*lvRate(), count=t=>t.trim().split(/\s+/).length;
   const read=t=>{ LV.timer=setTimeout(()=>{ if(ok()) end() },((x.ok?250:1200)+count(t)*360)/lvRate()); if(x.ok&&LV.d3){ lvMouth(true); const ws=[...t.matchAll(/\S+/g)]; let w=0; const go=()=>{ if(ok()&&w<ws.length){ lvWord(base+ws[w++].index,ws[w-1][0]); setTimeout(go,360/lvRate()) } }; go() } };      // without sound: time to read it
@@ -162,14 +174,14 @@ function lvHear(t,done){
 function lvMic(){ if(LV.ear){ lvEar(false); return render() } if(scMem("lv-mic")){ lvEar(true); return render() } LV.earAsk=true; render() }
 function lvMicYes(yes){ LV.earAsk=false; if(yes){ scMem("lv-mic","1"); lvEar(true) } render() }
 const lvMouth = on => { const b=$(".sc .teach"); if(b) b.classList.toggle("lv-talk",on); lv3("TALK",on) };
-function lvWord(i,word){ if(LV.quiet){ if(word) lv3("WORD",word); return } document.querySelectorAll(".lv-words span").forEach(e=>{ const on=+e.dataset.i<=i&&i<+e.dataset.i+e.textContent.length; if(on&&LV.w3!==e.dataset.i){ LV.w3=e.dataset.i; lv3("WORD",e.textContent) } e.classList.toggle("on",on) }) }
+function lvWord(i,word){ if(LV.quiet){ if(word) lv3("WORD",word); return } document.querySelectorAll(".lv-words span").forEach(e=>{ const on=+e.dataset.i<=i&&i<+e.dataset.i+e.textContent.length; if(on&&LV.w3!==e.dataset.i){ LV.w3=e.dataset.i; lv3("WORD",e.textContent); const b=e.closest(".lv-words"), r=e.getBoundingClientRect(), q=b.getBoundingClientRect(); if(r.bottom>q.bottom-4||r.top<q.top) b.scrollTop+=r.top-q.top-q.height/3 } e.classList.toggle("on",on) }) }
 // point at the part of the board the teacher speaks about; what has not been said yet stays in the background
 function lvShow(){
   const box=$(".sc .canvas"); if(!box||!lvOn()||LV.hold) return; const flat=t=>t.replace(/\s+/g," ").trim(), seen=new Set();
   LV.lines.forEach((x,i)=>{ if(x.s!==SC.step||!x.see) return; const w=flat(x.see); let el=null;
     box.querySelectorAll("h2,p,li,td,tr,b,span,button,.back").forEach(e=>{ if(flat(e.textContent).includes(w)&&(!el||el.contains(e))) el=e });
     if(!el) return; const b=el.closest(".duo>div,li,.pt")||el;
-    if(i===LV.n){ b.classList.remove("lv-wait"); b.classList.add("lv-now"); const r=b.getBoundingClientRect(); if(r.bottom>innerHeight-90||r.top<60) b.scrollIntoView({block:"center",behavior:scMem("still")?"auto":"smooth"}); lvPoint(box,b) }
+    if(i===LV.n){ b.classList.remove("lv-wait"); b.classList.add("lv-now"); const r=b.getBoundingClientRect(); if(r.bottom>innerHeight-90||r.top<lvTop()) b.scrollIntoView({block:"center",behavior:scMem("still")?"auto":"smooth"}); lvPoint(box,b) }
     if(i<=LV.n) seen.add(b); else if(!seen.has(b)) b.classList.add("lv-wait") });
 }
 function lvPoint(box,b){
@@ -185,14 +197,14 @@ function lvAnswer(ev){ ev.preventDefault(); const a=($("#lv-a").value||"").trim(
 function lvTeach(c){
   const t=c.teacher, x=LV.lines[LV.n]||{say:""}, text=LV.pre+x.say; let i=0; Promise.resolve().then(lvShow);
   return `<div class="teach ${LV.busy&&LV.mute?"lv-talk":""}">${lvFace(t,118,x.mood||"talk")}<div class="bub"><span>${esc(t.name)}, AI teacher, not a person</span><div class="words lv-words" aria-live="polite">${text.split(/(\s+)/).map(w=>{ const k=i; i+=w.length; return w.trim()?`<span data-i="${k}">${esc(w)}</span>`:" " }).join("")}</div>
-    ${LV.asked?`<form class="stack" onsubmit="lvAnswer(event)"><label class="f">Your answer<input id="lv-a" maxlength="400" autocomplete="off" required></label><div class="row"><button class="b am s" ${scOff()?"disabled":""}>Answer</button><button type="button" class="b g s" onclick="lvGo(LV.n+1)">Carry on without answering</button></div></form>`:""}</div></div>`;
+    ${LV.asked?`<form class="stack" onsubmit="lvAnswer(event)"><label class="f">Your answer<input id="lv-a" oninput="lv3Hear()" maxlength="400" autocomplete="off" required></label><div class="row"><button class="b am s" ${scOff()?"disabled":""}>Answer</button><button type="button" class="b g s" onclick="lvGo(LV.n+1)">Carry on without answering</button></div></form>`:""}</div></div>`;
 }
 function lvCtl(){
   const off=LV.n<1?"disabled":"", sp=+scMem("lv-speed")||1, mic=lvCanHear()?`<button type="button" class="b g s" aria-pressed="${LV.ear}" onclick="lvMic()">Microphone: ${LV.ear?"on":"off"}</button>`:"";
   if(LV.earAsk) return `<div class="ctl lv-ask"><p class="sm">With the microphone on, you can stop the teacher and answer by speaking. Your browser's speech service turns your voice into text (in Chrome that is Google). SeastackSchool keeps no recording: only the words you say to the teacher are saved, like typed words.</p><button type="button" class="b s" onclick="lvMicYes(true)">Turn the microphone on</button><button type="button" class="b g s" onclick="lvMicYes(false)">No, I will type</button></div>`;
   if(LV.hold) return `<div class="ctl"><button type="button" class="b s" onclick="lvBack()" ${T.sending?"disabled":""}>Carry on with the lesson</button>${LV.ear?`<span class="sub sm">Listening. Ask your question aloud, or type it.</span>`:""}${LV.earNo?`<span class="sub sm">The microphone is blocked in this browser.</span>`:""}<span class="gap"></span>${mic}<button type="button" class="b g s" onclick="lvStop();SC.ask=false;render()">Leave live teaching</button></div>`;
-  return `<div class="ctl"><button type="button" class="b s" onclick="lvHold()">Stop, I have a question</button>${LV.busy||LV.asked?`<button type="button" class="b g s" onclick="lvPause()" ${LV.asked?"disabled":""}>Pause</button>`:`<button type="button" class="b g s" onclick="lvGo(LV.n)">Carry on</button>`}<button type="button" class="b g s" ${off} onclick="lvAgain()">Say the last part again</button><button type="button" class="b g s" aria-pressed="${!LV.mute}" onclick="LV.mute=!LV.mute;lvGo(LV.n)">Sound</button>${lv3Can()?`<button type="button" class="b g s" aria-pressed="${!!LV.d3}" ${LV.d3Wait?"disabled":""} onclick="lv3Turn()">Teacher: ${LV.d3Wait?"loading…":LV.d3?"3D (test)":"drawn"}</button>${LV.d3&&!LV.d3Wait?lv3Wide()?"":`<button type="button" class="b g s" onclick="lv3View()">View: ${LV.d3View||"upper"}</button>`:""}`:""}<button type="button" class="b g s" aria-pressed="${!!lvNat()}" title="${LV.natOff?"Natural voice is not available: "+esc(LV.natWhy||""):""}" onclick="LV.nat=!lvNat();LV.natOff=false;lvGo(LV.n)">Voice: ${lvNat()?"natural (test)":LV.nat&&LV.natOff?"device, natural not available":"device"}</button><button type="button" class="b g s" onclick="lvSpeed()">Speed: ${sp===1?"normal":sp<1?"slower":"faster"}</button>${mic}
-    <span class="gap"></span><span class="sub sm">Part ${LV.n+1} of ${LV.lines.length}, minute ${Math.floor((Date.now()-(LV.t0||Date.now()))/60000)+1}. Take the time you need.</span><button type="button" class="b g s" onclick="lvStop();render()">Leave live teaching</button></div>`;
+  return `<div class="ctl"><button type="button" class="b s" onclick="lvHold()">Stop, I have a question</button>${LV.busy||LV.asked?`<button type="button" class="b g s" onclick="lvPause()" ${LV.asked?"disabled":""}>Pause</button>`:`<button type="button" class="b g s" onclick="lvGo(LV.n)">Carry on</button>`}<button type="button" class="b g s" ${off} onclick="lvAgain()">Say the last part again</button><button type="button" class="b g s" aria-pressed="${!LV.mute}" onclick="LV.mute=!LV.mute;lvGo(LV.n)">Sound</button>${lv3Can()?`<button type="button" class="b g s" aria-pressed="${!!LV.d3}" onclick="lv3Turn()">Teacher: ${LV.d3Wait?"loading, press to cancel":LV.d3?"3D (test)":"drawn"}</button>${LV.d3&&!LV.d3Wait?lv3Wide()?"":`<button type="button" class="b g s" onclick="lv3View()">View: ${LV.d3View||"upper"}</button>`:""}`:""}<button type="button" class="b g s" aria-pressed="${!!lvNat()}" title="${LV.natOff?"Natural voice is not available: "+esc(LV.natWhy||""):""}" onclick="LV.nat=!lvNat();LV.natOff=false;lvGo(LV.n)">Voice: ${lvNat()?"natural (test)":LV.nat&&LV.natOff?"device, natural not available":"device"}</button><button type="button" class="b g s" onclick="lvSpeed()">Speed: ${sp===1?"normal":sp<1?"slower":"faster"}</button>${mic}
+    ${LV.d3Why?`<span class="sub sm" role="status">${esc(LV.d3Why)}</span>`:""}<span class="gap"></span><span class="sub sm">Part ${LV.n+1} of ${LV.lines.length}, minute ${Math.floor((Date.now()-(LV.t0||Date.now()))/60000)+1}. Take the time you need.</span><button type="button" class="b g s" onclick="lvStop();render()">Leave live teaching</button></div>`;
 }
 function lvPause(){ lvHush(); render() }
 addEventListener("hashchange",()=>{ LV.led=false; if(LV.on) lvStop() });

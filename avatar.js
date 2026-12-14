@@ -30,35 +30,43 @@ const ACTS = { SPEAK: "talk", SUMMARIZE: "sum", DRAW: "write", DEMONSTRATE: "boa
 const LEVELS = [{ px: 2, spring: true, skip: 1 }, { px: 1, spring: true, skip: 2 }, { px: .7, spring: false, skip: 3 }];
 const VOWEL = { a: "aa", e: "ee", i: "ih", o: "oh", u: "ou", y: "ih" }, MOUTHS = ["aa", "ee", "ih", "oh", "ou"];
 
-const A = { ready: false, stats: {} };
+const A = { ready: false, stats: {}, onfail: null };
+let calm = false, broken = 0, turn = 0, cpu = 0, cpuN = 0;                     // calm: no walking, no swaying; broken: pictures in a row that failed
 let R, scene, cam, vrm, cv, clock, raf = 0, pose = "idle", base = "idle", until = 0, talking = false, lastWord = 0, queue = [], qAt = 0, level = 0, frame = 0, slow = 0, fpsN = 0, fpsT = 0;
 let maxX = 99, lean = 0, px = 0, goX = 0, homeX = 0, step = 0, facing = 0, stage = false, energy = 1;           // walking, and how lively this teacher is
 let smile = 0, view = "upper", aim = { arm: "left", ang: -60 * D }, headY = 1.4, t = 0, blink = 2, nodAt = -9;
 const mouth = {}, face = {}, eye = new THREE.Object3D(), eyeTo = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
 
 A.load = async (url, opt = {}) => {
-  const t0 = performance.now(); cv = document.createElement("canvas"); cv.setAttribute("aria-hidden", "true");
+  const t0 = performance.now(); A.free(); const mine = turn; cv = document.createElement("canvas"); cv.setAttribute("aria-hidden", "true"); cv.addEventListener("webglcontextlost", lost);
   R = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, powerPreference: "low-power" }); R.setClearColor(0, 0);
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(26, 1, .1, 20); clock = new THREE.Clock();
   scene.add(new THREE.AmbientLight(0xffffff, 1.5)); const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(1, 2, 2); scene.add(sun); scene.add(eye);
   const loader = new GLTFLoader(); loader.register(p => new VRMLoaderPlugin(p));
-  const g = await loader.loadAsync(url); vrm = g.userData.vrm; if (!vrm) throw new Error("This file is not a VRM figure.");
+  const g = await loader.loadAsync(url); if (mine !== turn) { if (g.userData.vrm) VRMUtils.deepDispose(g.userData.vrm.scene); throw new Error("stopped") } vrm = g.userData.vrm; if (!vrm) throw new Error("This file is not a VRM figure.");
   VRMUtils.removeUnnecessaryVertices(g.scene); if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(g.scene); if (vrm.meta && vrm.meta.metaVersion === "0") VRMUtils.rotateVRM0(vrm);
   for (const n of opt.hide || []) { const o = vrm.scene.getObjectByName(n); if (o) o.visible = false }          // parts of a figure that stand in front of the board
-  let tris = 0; vrm.scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 });
+  let tris = 0, bytes = 0; const seen = new Set(), tex = new Set(); vrm.scene.traverse(o => { o.frustumCulled = false; if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); for (const a of [...Object.values(o.geometry.attributes), o.geometry.index, ...Object.values(o.geometry.morphAttributes).flat()]) if (a && a.array) bytes += a.array.byteLength } if (o.material) for (const m of [o.material].flat()) for (const v of [...Object.values(m), ...Object.values(m.uniforms || {}).map(u => u && u.value)]) if (v && v.isTexture && v.image && !tex.has(v.source)) { tex.add(v.source); bytes += (v.image.width || 0) * (v.image.height || 0) * 4 * 1.33 } if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 });
   scene.add(vrm.scene); vrm.scene.updateMatrixWorld(true); const h = vrm.humanoid.getNormalizedBoneNode("head"); if (h) headY = h.getWorldPosition(new THREE.Vector3()).y;
   if (vrm.lookAt) vrm.lookAt.target = eye;
   A.level = opt.level ?? (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4 ? 1 : 0); A.auto = opt.level == null;
-  A.stats = { loadMs: Math.round(performance.now() - t0), triangles: Math.round(tris), figure: (vrm.meta && (vrm.meta.name || vrm.meta.title)) || "", licence: (vrm.meta && vrm.meta.licenseUrl) || "", credit: (vrm.meta && (vrm.meta.authors || [vrm.meta.author]).join(", ")) || "" };
-  A.ready = true; A.view(view); return A;
+  A.stats = { loadMs: Math.round(performance.now() - t0), triangles: Math.round(tris), graphicsMB: Math.round(bytes / 1048576), figure: (vrm.meta && (vrm.meta.name || vrm.meta.title)) || "", licence: (vrm.meta && vrm.meta.licenseUrl) || "", credit: (vrm.meta && (vrm.meta.authors || [vrm.meta.author]).join(", ")) || "" };
+  A.ready = true; broken = 0; A.view(view); return A;
 };
+// the figure failed (the graphics card stopped, or the same picture failed three times): tell the classroom, which goes on with the drawn teacher
+function lost(ev) { ev.preventDefault(); fail("graphics") }
+function fail(why) { if (!A.ready) return; const f = A.onfail; A.free(); A.stats.failed = why; if (f) f(why) }
+// give the memory back. The figure can be loaded again afterwards.
+A.free = () => { turn++; A.ready = false;          // a figure that is still loading is dropped when it arrives
+  cancelAnimationFrame(raf); raf = 0; if (cv) { cv.removeEventListener("webglcontextlost", lost); cv.remove() } if (vrm) VRMUtils.deepDispose(vrm.scene); if (R) { R.dispose(); R.forceContextLoss() } R = vrm = scene = cv = null; A.w = A.h = 0; px = goX = homeX = facing = 0; aim = { arm: "left", ang: -60 * D }; pose = base = "idle"; until = 0; talking = false; queue = []; for (const o of [mouth, face]) for (const k in o) o[k] = 0 };
+A.calm = on => { calm = !!on; if (calm) goX = px };
 // put the picture into the page (the page is drawn again often, the picture is kept)
 A.place = host => { if (!A.ready || !host) return; if (cv.parentNode !== host) host.appendChild(cv); const w = host.clientWidth || 180, h = host.clientHeight || 220; if (A.w !== w || A.h !== h) { A.w = w; A.h = h; size() } if (!raf) { clock.getDelta(); raf = requestAnimationFrame(tick) } };
 function size() { const L = LEVELS[A.level]; R.setPixelRatio(Math.min(devicePixelRatio || 1, L.px)); R.setSize(A.w, A.h, false); cv.style.width = "100%"; cv.style.height = "100%"; cam.aspect = A.w / A.h; cam.updateProjectionMatrix() }
 A.view = v => { view = v; const y = v === "full" ? headY * .52 : v === "stage" ? headY - .37 : headY - .2, d = v === "full" ? headY * 2.75 : v === "stage" ? 2.75 : 1.75, x = v === "board" ? .75 : 0; cam.position.set(x, y + (v === "full" ? .1 : .05), d); cam.lookAt(0, y, 0); return v };
 // a wide picture that also covers the board: the teacher has a place (0 = left edge, 1 = right edge) and walks to the board
 // "limit": how far (0-1) the teacher may walk, so that the body never hides what the student has to read
-A.stage = (on, at = .18, limit = 1) => { stage = !!on; maxX = 99; if (!on) { px = goX = homeX = 0; return } homeX = goX = px = worldAt((cv.getBoundingClientRect().left + A.w * at), 0).x; if (limit < 1) maxX = worldAt((cv.getBoundingClientRect().left + A.w * limit), 0).x };
+A.stage = (on, at = .18, limit = 1) => { stage = !!on; maxX = 99; if (!cv) return; if (!on) { px = goX = homeX = 0; return } homeX = goX = px = worldAt((cv.getBoundingClientRect().left + A.w * at), 0).x; if (limit < 1) maxX = worldAt((cv.getBoundingClientRect().left + A.w * limit), 0).x };
 A.persona = p => { energy = Math.max(.3, Math.min(1.6, +(p && p.energy) || 1)) };
 const ray = new THREE.Vector3();
 function worldAt(x, y, z = 0) { const r = cv.getBoundingClientRect(); cam.updateMatrixWorld(); ray.set((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2, .5).unproject(cam).sub(cam.position); return ray.multiplyScalar((z - cam.position.z) / ray.z).add(cam.position) }
@@ -78,13 +86,13 @@ A.quality = n => { A.level = Math.max(0, Math.min(2, n)); A.auto = false; if (A.
 
 // one classroom action. Unknown words are ignored, so the engine can grow without breaking the figure.
 A.act = (name, m) => {
-  if (!A.ready) return; const now = performance.now();
-  if (name === "LINE") { const acts = (m || []).map(a => a.act); base = acts.includes("POINT") ? "point" : acts.includes("SUMMARIZE") ? "sum" : "talk"; const pre = acts.includes("ADAPT") ? "adapt" : acts.includes("DRAW") ? "write" : acts.includes("DEMONSTRATE") ? "board" : null; if (pre) { pose = pre; until = now + 1100 } else { pose = base; until = 0 } return }
+  if (!A.ready) return; const now = performance.now(); if (name === "LINE" && !Array.isArray(m)) m = []; if (name === "POINT" && !(m && Number.isFinite(m.x) && Number.isFinite(m.y))) return;      // an incomplete instruction is left out; the last good one stays
+  if (name === "LINE") { const acts = m.filter(Boolean).map(a => a.act); base = acts.includes("POINT") ? "point" : acts.includes("SUMMARIZE") ? "sum" : "talk"; const pre = acts.includes("ADAPT") ? "adapt" : acts.includes("DRAW") ? "write" : acts.includes("DEMONSTRATE") ? "board" : null; if (pre) { pose = pre; until = now + 1100 } else { pose = base; until = 0 } return }
   if (name === "TALK") { talking = !!m; if (!m) { queue = []; if (!until && pose === base) pose = "idle" } else if (!until) pose = base; return }
   if (name === "WORD") { lastWord = now; queue = String(m || "").toLowerCase().replace(/[^a-z]/g, "").split("").filter(c => VOWEL[c]).slice(0, 4).map(c => VOWEL[c]); if (!queue.length) queue = ["ih"]; qAt = now; return }
-  if (name === "LEVEL") { level = +m || 0; return }
-  if (name === "POINT" && m && cv.isConnected) { const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; aim.to = { x: m.x, y: m.y };
-    if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); goX = Math.min(maxX, w.x + (pose === "write" ? .07 : 0) - side - (S.x - px)); goX = Math.max(homeX, goX); aim.arm = "left" }                    // walk to the place and stand beside it
+  if (name === "LEVEL") { level = Math.max(0, Math.min(1, +m || 0)); return }
+  if (name === "POINT" && m && cv.isConnected) { const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; { const ox = m.x + scrollX, oy = m.y + scrollY; aim.to = { get x() { return ox - scrollX }, get y() { return oy - scrollY } } }          // kept as a place on the page, so scrolling does not move the arm off it
+    if (stage && calm) { goX = px } else if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); goX = Math.min(maxX, w.x + (pose === "write" ? .07 : 0) - side - (S.x - px)); goX = Math.max(homeX, goX); aim.arm = "left" }                    // walk to the place and stand beside it
     if (pose !== "write") { pose = base = "point"; until = 0 } return }
   if (name === "PRAISE") { nodAt = t; smile = now + 2200; if (talking || until) return }        // a nod and a smile never interrupt what the teacher is doing
   if (name === "HOME") { goX = homeX; return }
@@ -92,9 +100,13 @@ A.act = (name, m) => {
 };
 
 function tick() {
-  raf = 0; if (!cv.isConnected) return;                       // not on screen: stop drawing, cost nothing
-  raf = requestAnimationFrame(tick); const L = LEVELS[A.level]; if (++frame % L.skip) return;
-  const dt = Math.min(clock.getDelta(), .1), now = performance.now(), k = 1 - Math.exp(-dt * 7); t += dt;
+  raf = 0; if (!cv || !cv.isConnected) return;                       // not on screen: stop drawing, cost nothing
+  raf = requestAnimationFrame(tick); const L = LEVELS[A.level], quiet = calm || (!talking && pose === "idle" && !A.walking && performance.now() > smile); if (++frame % (quiet ? Math.max(2, L.skip) : L.skip)) return;          // nothing to show: half the pictures, half the power
+  const c0 = performance.now(); try { draw(L, quiet); broken = 0 } catch (err) { A.stats.error = String(err && err.message || err); if (++broken >= 3) return fail("picture") }
+  cpu += performance.now() - c0; if (++cpuN >= 60) { A.stats.msPerPicture = +(cpu / cpuN).toFixed(1); cpu = cpuN = 0 }
+}
+function draw(L, quiet) {
+  const raw = clock.getDelta(), dt = Math.min(raw, .1), now = performance.now(), k = 1 - Math.exp(-dt * 7), alive = calm ? 0 : 1; t += dt; if (!Number.isFinite(px + goX + facing)) px = goX = facing = Number.isFinite(homeX) ? homeX : 0;
   if (until && now > until) { pose = base; until = 0 }
   const G = GESTURES[pose] || GESTURES.idle, side = aim.arm === "left" ? 1 : -1;
   // walking: the body turns to where it goes, the legs and arms swing, and it stops softly
@@ -111,17 +123,17 @@ function tick() {
     if (sw && !G.beat && (b === "leftUpperArm" || b === "rightUpperArm")) x += Math.sin(step) * (b[0] === "l" ? -1 : 1) * 14 * sw;
     if (G.arm && b === aim.arm + "UpperArm") { x = 0; y = 0; z = aim.ang / D }
     if (G.arm && b === aim.arm + "LowerArm") { x = 0; z = 0; y = -side * (4 + (G.scribble ? 14 + Math.sin(t * 9) * 10 : 0)) }
-    if (b === "hips") y += (G.turn || 0) * side * 24 + Math.sin(t * .45) * 1.2;
-    if (b === "spine") x += Math.sin(t * 1.5) * .9;                                         // breathing
-    if (b === "chest") x += Math.sin(t * 1.5 + .6) * .7;
-    if (b === "head") { if (G.look === "board") { y += side * 16; x += aim.dy < 0 ? 14 : -6 } if (G.beat && talking) x += Math.sin(t * 2.3) * 1.6 * G.beat * energy; if (t - nodAt < 1.3) x += Math.sin((t - nodAt) * 9.5) * 7 * (1 - (t - nodAt) / 1.3) }
-    if (G.beat && talking && b === "rightLowerArm") y += Math.sin(t * 2.9) * 9 * G.beat * energy;
-    if (G.beat && talking && b === "rightHand") x += Math.sin(t * 2.9 + 1) * 10 * G.beat * energy;
+    if (b === "hips") y += (G.turn || 0) * side * 24 + Math.sin(t * .45) * 1.2 * alive;
+    if (b === "spine") x += Math.sin(t * 1.5) * .9 * alive;                                         // breathing
+    if (b === "chest") x += Math.sin(t * 1.5 + .6) * .7 * alive;
+    if (b === "head") { if (G.look === "board") { y += side * 16; x += aim.dy < 0 ? 14 : -6 } if (G.beat && talking) x += Math.sin(t * 2.3) * 1.6 * G.beat * energy * alive; if (t - nodAt < 1.3) x += Math.sin((t - nodAt) * 9.5) * 7 * (1 - (t - nodAt) / 1.3) }
+    if (G.beat && talking && b === "rightLowerArm") y += Math.sin(t * 2.9) * 9 * G.beat * energy * alive;
+    if (G.beat && talking && b === "rightHand") x += Math.sin(t * 2.9 + 1) * 10 * G.beat * energy * alive;
     e.set(x * D, y * D, z * D, "XYZ"); n.quaternion.slerp(q.setFromEuler(e), k);
   }
   for (const s of ["left", "right"]) {
     const h = HANDS[pose], c = HAND[G.arm ? (s === aim.arm ? h : "rest") : (pose === "think" || pose === "talk" || pose === "ask") && s === "left" ? "rest" : h || "rest"], sg = s === "left" ? -1 : 1;
-    FINGERS.forEach((f, i) => { const live = G.beat && talking && s === "right" ? Math.sin(t * 2.9 + i * .5) * .07 : Math.sin(t * .9 + i) * .015, w = Math.max(0, c[i] + live);
+    FINGERS.forEach((f, i) => { const live = calm ? 0 : G.beat && talking && s === "right" ? Math.sin(t * 2.9 + i * .5) * .07 : Math.sin(t * .9 + i) * .015, w = Math.max(0, c[i] + live);
       for (const j of i ? ["Proximal", "Intermediate", "Distal"] : ["Proximal", "Distal"]) { const n = vrm.humanoid.getNormalizedBoneNode(s + f + j); if (!n) continue; if (i) e.set(0, 0, sg * w * 72 * D, "XYZ"); else e.set(0, -sg * w * 38 * D, 0, "XYZ"); n.quaternion.slerp(q.setFromEuler(e), k) } }) }
   // eyes
   if (G.look === "board") eyeTo.set(side * .7, headY + (aim.dy < 0 ? -.7 : .3), 1); else if (G.look === "up") eyeTo.set(.5, headY + .6, 2); else eyeTo.copy(cam.position);
@@ -135,7 +147,8 @@ function tick() {
   if (!L.spring && vrm.springBoneManager) { vrm.humanoid.update(); if (vrm.lookAt) vrm.lookAt.update(dt); if (X) X.update() } else vrm.update(dt);
   R.render(scene, cam);
   // slow device: lower the picture quality by itself
-  fpsN++; fpsT += dt; if (fpsT >= 2) { A.stats.fps = Math.round(fpsN / fpsT); A.stats.level = A.level; if (A.auto && A.stats.fps < 24 / (L.skip > 1 ? 1.2 : 1) && A.level < 2 && ++slow >= 2) { A.level++; slow = 0; size() } fpsN = fpsT = 0 }
+  if (quiet || raw > .5) return; fpsN++;         // a covered window draws about once a second: that says nothing about the device
+   fpsT += raw; if (fpsT >= 2) { A.stats.fps = Math.round(fpsN / fpsT); A.stats.level = A.level; if (A.auto && A.stats.fps < 24 / (L.skip > 1 ? 1.2 : 1) && A.level < 2 && ++slow >= 2) { A.level++; slow = 0; size() } fpsN = fpsT = 0 }
 }
 // where a bone is on the page, in page pixels (used to aim the arm, and by the tests)
 const v3 = new THREE.Vector3();
@@ -144,6 +157,6 @@ function onScreen(bone) { const n = vrm.humanoid.getNormalizedBoneNode(bone), r 
 A.aimError = () => { if (!aim.to) return null; const s = onScreen(aim.arm + "UpperArm"), h = onScreen(aim.arm + "Hand"), a = Math.atan2(h.y - s.y, h.x - s.x), b = Math.atan2(aim.to.y - s.y, aim.to.x - s.x); let d = (a - b) / D; d = ((d + 540) % 360) - 180; return +d.toFixed(1) };
 A.fingers = () => { const o = {}; for (const s of ["left", "right"]) o[s] = FINGERS.map(f => { const n = vrm.humanoid.getNormalizedBoneNode(s + f + "Proximal"); return n ? Math.round(2 * Math.acos(Math.min(1, Math.abs(n.quaternion.w))) / D) : null }); return o };
 A.tip = () => { if (!aim.to) return null; const h = onScreen(aim.arm + "Hand"), e1 = onScreen(aim.arm + "LowerArm"), n = vrm.humanoid.getNormalizedBoneNode(aim.arm + "Hand"), l1 = n.position.length(), x = h.x + (h.x - e1.x) * TIP / l1, y = h.y + (h.y - e1.y) * TIP / l1; return Math.round(Math.hypot(x - aim.to.x, y - aim.to.y)) };
-A.state = () => ({ x: +px.toFixed(2), walking: !!A.walking, near: !!A.near, pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
+A.state = () => ({ ready: A.ready, calm, x: +px.toFixed(2), walking: !!A.walking, near: !!A.near, pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
 A.gestures = Object.keys(GESTURES); A.actions = Object.keys(ACTS);
 export default A;
