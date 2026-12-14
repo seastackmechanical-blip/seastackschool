@@ -196,6 +196,7 @@ function scExercise(l,list,d,s,label){
   return `${list.length>1?`<div class="picks" role="group" aria-label="Exercises">${list.map((x,i)=>`<button type="button" aria-pressed="${x.id===e.id}" onclick="SC.ex='${esc(x.id)}';render()">Exercise ${i+1}${d.has(l.n+":"+x.id)?" ✓":""}</button>`).join("")}</div>`:""}
     <p class="big">${esc(e.task.replace(/\b(?:exercise )?\d+([ab])\b/gi,(m,x)=>"Exercise "+(x.toLowerCase()==="a"?1:2)))}</p>${ok?`<p class="done"><b>Passed.</b> You can still practise it again.</p>`:""}
     ${fix?`<p class="tip"><b>Work on one thing:</b> ${esc(fix.name)}. Leave the rest as it is.</p>`:""}
+    <p class="sub sm">Practice. Your teacher can give hints, but the answer is your own.</p>
     <label class="f">Your answer<textarea rows="4" maxlength="1800" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
     ${s.helper==="request"?`<div><div class="tiles">${SC_REQ.map(([n,f])=>{const on=f(v);return `<div data-req class="${on?"on":""}"><b>${n}</b><span>${on?"Seen":"Not yet"}</span></div>`}).join("")}</div><p class="sub sm">A quick hint while you type. Your teacher makes the real check.</p></div>`
       :`${!was&&label!=="Check my answer"?"":`<details><summary><b>What a good answer needs</b></summary><ul class="need">${e.criteria.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`}`}
@@ -204,7 +205,7 @@ function scExercise(l,list,d,s,label){
 // after a hard start, a new situation shows whether the skill really moved across. The examiner marks it, not the teacher who helped.
 function scScene(c){
   const x=SC.scene; if(!x) return ""; const k=SC.key+":new", v=scDraft(k);
-  return `<div class="example stack"><h3>New challenge</h3><p class="sub">This idea was hard at first. Use what you learned in a situation you have not seen. ${esc(c.teacher.name)} cannot help with this one, and you can try as often as you need.</p><p class="big">${esc(x.task)}</p>
+  return `<div class="example stack"><h3>New challenge</h3><p class="sub">This idea was hard at first. On your own: use what you learned in a situation you have not seen. ${esc(c.teacher.name)} cannot help with this one, and you can try as often as you need.</p><p class="big">${esc(x.task)}</p>
     <label class="f">Your answer<textarea rows="5" maxlength="1500" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
     <div class="row"><button type="button" class="b" onclick="scSceneSend()" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":"Check my answer"}</button><button type="button" class="b g" onclick="scOwn()">Practise with ${esc(c.teacher.name)} first</button><span class="sub sm" data-saved>${scSaved()}</span></div></div>`;
 }
@@ -232,7 +233,7 @@ function scBoard(c,l,d){
   }
   const shown=SC.level&&SC.level.status==="shown", done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);
   return `${drawn}${!done&&SC.scene?"":`<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>`}${!done&&SC.scene?"":done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"Your answers show that you understand it.":SC.scene?"One thing is left: use the skill in a new situation.":""} ${s.improve&&!SC.scene&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
-    ${done&&!SC.scene&&((SC.st.steps||{})[l.n]||{}).explain?`<div><h3>Keep this in mind</h3><ul class="need">${scSplit(((SC.st.steps||{})[l.n]||{}).explain||"").map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
+    ${done&&!SC.scene?lvReviewHtml(l):""}
     ${done&&next?`<div><button type="button" class="b" onclick="scPick('${c.slug}',${next.pos})">Open lesson ${next.pos}: ${esc(next.title)}</button></div>`:""}
     ${SC.scene?scScene(c):s.improve?scExercise(l,[s.improve],d,{},done?"Check the extra challenge":"Check my improvement"):!done?`<div><button type="button" class="b" onclick="SC.ex=null;scStep(2)">Go to the exercises</button></div>`:""}
     ${done&&!next&&c.enabled!==false&&c.lessons.every(x=>scLessonDone(x,d))?certBox(c):""}`;
@@ -249,7 +250,7 @@ function scTeach(c){
   const t=c.teacher, nm=esc(t.name), m=scSaid(), last=scLast(), off=scOff()?"disabled":"", mood=T.sending?"think":SC.step===3&&last&&scPassed(last.check_result)?"happy":m&&!SC.ask?"talk":"";
   const q=(txt,say)=>`<button type="button" class="b g s" ${off} onclick="scSend('${say}')">${txt}</button>`;
   return `<div class="teach">${lvFace(t,118,mood)}<div class="bub"><span>${nm}, AI teacher, not a person</span><div class="words ${LV.perf&&m&&LV.perf===m.id?"lv-words":""}" aria-live="polite">${LV.perf&&m&&LV.perf===m.id&&!SC.ask&&!T.sending?lvSpans(m.body):SC.ask?"Of course. The board stays where it is. What would you like?":T.sending?"Thinking…":esc(m?m.body:SC.step===0&&T.msgs.length?"Read the board again, and ask me about anything that is not clear.":SC_SAY[SC.step])}</div>
-    ${SC.ask?`<div class="row">${q("Make it simpler","Please make this simpler. I did not follow it.")}${q("Show another example","Please show me another example on the board.")}${q("I am lost","I am lost. Please start this idea again from the beginning, on the board.")}<button type="button" class="b g s" onclick="scOwn()">Ask my own question</button>${lvOn()?"":`<button type="button" class="b am s" onclick="scAsk(false)">Carry on</button>`}</div>`:""}</div></div>`;
+    ${SC.ask?`<div class="row">${q("Make it simpler","Please make this simpler. I did not follow it.")}${q("Show another example","Please show me another example on the board.")}${q("I am lost","I am lost. Please start this idea again from the beginning, on the board.")}<button type="button" class="b g s" onclick="scOwn()">Ask my own question</button>${lvOn()?"":`<button type="button" class="b am s" onclick="scAsk(false)">Carry on</button>`}</div>`:""}${lvWaitBox()}</div></div>`;
 }
 function scCtl(c){
   if(lvOn()) return lvCtl();
