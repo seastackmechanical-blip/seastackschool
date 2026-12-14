@@ -178,12 +178,14 @@ const schoolLink = (t) => { const s = sById.get(t.school_id); return s ? ` · <a
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-for (const f of ["index.html", "accounts.js", "tutor.js", "classroom.js", "live.js", "exam.js", "school.js", "market.js", "school.css", ".nojekyll"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
+for (const f of ["index.html", "accounts.js", "tutor.js", "classroom.js", "live.js", "exam.js", "school.js", "market.js", "demo3d.js", "avatar.js", "school.css", ".nojekyll"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
 // the installable phone app: its description, its offline shell and its icons
 for (const f of ["manifest.webmanifest", "sw.js"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
 // ownership files that Google Search Console checks for; they must stay in place
 for (const f of fs.readdirSync(root)) if (/^google[0-9a-f]+.html$/.test(f)) fs.copyFileSync(path.join(root, f), path.join(out, f));
 fs.cpSync(path.join(root, "app"), path.join(out, "app"), { recursive: true });
+// free software for the 3D teacher demonstration. The figure itself is never published here: it is in a private store for staff.
+fs.cpSync(path.join(root, "vendor"), path.join(out, "vendor"), { recursive: true, filter: (p) => !/[\\/]model([\\/]|$)/.test(p) });
 // the Android app file people download, when one has been built
 if (fs.existsSync(path.join(root, "downloads"))) fs.cpSync(path.join(root, "downloads"), path.join(out, "downloads"), { recursive: true });
 // index.html names the public address in its search-engine tags; point them at the address being built for.
