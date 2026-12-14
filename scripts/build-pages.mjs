@@ -178,7 +178,7 @@ const schoolLink = (t) => { const s = sById.get(t.school_id); return s ? ` · <a
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-for (const f of ["index.html", "accounts.js", "tutor.js", "classroom.js", "live.js", "exam.js", "school.js", "market.js", "demo3d.js", "avatar.js", "school.css", ".nojekyll"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
+for (const f of ["index.html", "accounts.js", "tutor.js", "classroom.js", "live.js", "exam.js", "school.js", "market.js", "demo3d.js", "countries.js", "avatar.js", "school.css", ".nojekyll"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
 // the installable phone app: its description, its offline shell and its icons
 for (const f of ["manifest.webmanifest", "sw.js"]) fs.copyFileSync(path.join(root, f), path.join(out, f));
 // ownership files that Google Search Console checks for; they must stay in place
