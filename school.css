@@ -157,3 +157,5 @@ body.sc-on{background:#fff}
 
 /* staff tables */
 .sc .tb{width:100%;border-collapse:collapse;font-size:.92rem;min-width:640px} .sc .tb th,.sc .tb td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(23,18,58,.12);vertical-align:top}
+
+.sc .lv-hid{visibility:hidden}

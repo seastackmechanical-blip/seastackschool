@@ -104,10 +104,10 @@ function scType(el){
   document.querySelectorAll("[data-req]").forEach((b,i)=>{ const on=SC_REQ[i][1](el.value); b.classList.toggle("on",on); b.querySelector("span").textContent=on?"Seen":"Not yet" });
 }
 // the learner opens a step: the lesson's own board for that step comes back
-function scStep(i){ if(LV.on) lvStop(); SC.step=i; SC.bm=null; SC.said=false; SC.ask=false; SC.view="board"; SC.moved=true; scPlace(SC.key,i); render(); window.scrollTo(0,0); const h=$(".sc .canvas h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}) } }
+function scStep(i){ if(LV.on) lvStop(); else lvHush(); SC.step=i; SC.bm=null; SC.said=false; SC.ask=false; SC.view="board"; SC.moved=true; scPlace(SC.key,i); render(); window.scrollTo(0,0); const h=$(".sc .canvas h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}) } }
 function scView(v){ SC.view=v; render(); window.scrollTo(0,0); if(v==="teacher") scLogEnd() }
 function scTab(t){ SC.tab=t; render(); if(t==="ask") scLogEnd() }
-function scAsk(on){ SC.ask=on; if(on) scHush(); render() }
+function scAsk(on){ SC.ask=on; if(on){ scHush(); lvHush(); lv3("TALK",false); lv3("LISTEN") } render() }
 function scOwn(){ SC.ask=false; SC.tab="ask"; if(scNarrow.matches) SC.view="teacher"; render(); scLogEnd(); const b=$("#echo-text"); if(b) b.focus() }
 function scPick(slug,pos){ location.hash=`#/classroom/${slug}/${pos}` }
 const scLogEnd = () => setTimeout(()=>{ const b=$("#sc-log"); if(b) b.scrollTop=b.scrollHeight },30);
@@ -127,7 +127,7 @@ async function scEnter(c,l){
 async function scSend(text,key,scene){
   text=(text||"").trim(); if(!text || T.sending || scBlocked()) return;
   const who=(scCourse(T.tutor)||{teacher:{name:"Your teacher"}}).teacher.name, at=SC.key;
-  T.sending=true; T.err=""; T.note=""; SC.ask=false; T.msgs.push({id:"tmp",role:"user",body:text}); render(); scLogEnd();
+  lvHush(); T.sending=true; T.err=""; T.note=""; SC.ask=false; T.msgs.push({id:"tmp",role:"user",body:text}); render(); scLogEnd();
   let d={};
   try{
     const r=await sb.functions.invoke(SC_FN,{body:{action:"chat",conversation:T.conv,lesson:T.lesson,kind:"lesson",step:SC.step,text,challenge:scene}});
@@ -150,10 +150,10 @@ async function scSend(text,key,scene){
     if(k.board){ SC.bm=d.reply.id; SC.view="board" }
   }
   SC.moved=true; scPlace(at,SC.step);
-  const aloud=(LV.led||lvOn())&&!LV.mute; if(scMem("voice")||aloud) tutorSpeak(document.createElement("button"),d.reply.id);
+  const aloud=(LV.led||lvOn())&&!LV.mute, act=scMem("voice")||aloud||LV.d3;       // spoken and shown by the director in live.js
   await scLoad(true); render(); scLogEnd(); const now=scLessonAt(at); SC.rec=null; if(now) scPull(now,at);
   if(k.exercise||k.board) window.scrollTo(0,0);
-  if(aloud&&k.exercise) lvSum();
+  if(act&&!document.hidden) lvPerform(d.reply.id);
 }
 function scChat(e){ e.preventDefault(); const b=$("#echo-text"), k=b.dataset.k, v=b.value; if(!v.trim()) return; scKeep(k,""); scSend(v,k) }
 function scAnswer(id){ const k=SC.key+":"+id, v=scDraft(k); if(!v.trim()) return toast("Write your answer first"); scSend(`Exercise ${id}. My answer:\n${v}`,k) }
@@ -244,7 +244,7 @@ function scTeach(c){
   if(lvOn()&&!LV.hold) return lvTeach(c);
   const t=c.teacher, nm=esc(t.name), m=scSaid(), last=scLast(), off=scOff()?"disabled":"", mood=T.sending?"think":SC.step===3&&last&&scPassed(last.check_result)?"happy":m&&!SC.ask?"talk":"";
   const q=(txt,say)=>`<button type="button" class="b g s" ${off} onclick="scSend('${say}')">${txt}</button>`;
-  return `<div class="teach">${lvFace(t,118,mood)}<div class="bub"><span>${nm}, AI teacher, not a person</span><div class="words" aria-live="polite">${SC.ask?"Of course. The board stays where it is. What would you like?":T.sending?"Thinking…":esc(m?m.body:SC.step===0&&T.msgs.length?"Read the board again, and ask me about anything that is not clear.":SC_SAY[SC.step])}</div>
+  return `<div class="teach">${lvFace(t,118,mood)}<div class="bub"><span>${nm}, AI teacher, not a person</span><div class="words ${LV.perf&&m&&LV.perf===m.id?"lv-words":""}" aria-live="polite">${LV.perf&&m&&LV.perf===m.id&&!SC.ask&&!T.sending?lvSpans(m.body):SC.ask?"Of course. The board stays where it is. What would you like?":T.sending?"Thinking…":esc(m?m.body:SC.step===0&&T.msgs.length?"Read the board again, and ask me about anything that is not clear.":SC_SAY[SC.step])}</div>
     ${SC.ask?`<div class="row">${q("Make it simpler","Please make this simpler. I did not follow it.")}${q("Show another example","Please show me another example on the board.")}${q("I am lost","I am lost. Please start this idea again from the beginning, on the board.")}<button type="button" class="b g s" onclick="scOwn()">Ask my own question</button>${lvOn()?"":`<button type="button" class="b am s" onclick="scAsk(false)">Carry on</button>`}</div>`:""}</div></div>`;
 }
 function scCtl(c){

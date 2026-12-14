@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 
-const D = Math.PI / 180, BONES = ["hips", "spine", "chest", "neck", "head", "leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand"];
+const D = Math.PI / 180, BONES = ["hips", "spine", "chest", "neck", "head", "leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand", "leftUpperLeg", "leftLowerLeg", "rightUpperLeg", "rightLowerLeg"];
 // Gesture library. Bone: [x, y, z] in degrees, added to the figure's rest pose. "face" is an expression, "look" is where the eyes go.
 const REST = { leftUpperArm: [0, 0, -74], rightUpperArm: [0, 0, 74], leftLowerArm: [0, -8, 0], rightLowerArm: [0, 8, 0] };
 const GESTURES = {
@@ -19,18 +19,20 @@ const GESTURES = {
   board:  { look: "board", turn: 1 },
   point:  { look: "board", turn: 0, arm: 1 },
   write:  { look: "board", turn: 1, arm: 1, scribble: 1 },
+  care:   { look: "student", face: { relaxed: .6 }, head: [4, 0, 6], rightUpperArm: [-10, 0, 68], rightLowerArm: [0, 60, 0] },
   praise: { look: "student", face: { happy: .8 }, nod: 1 },
 };
 // Fingers: how far each finger closes, 0 = straight, 1 = closed. [thumb, index, middle, ring, little]. "aim" is the hand that points or writes.
 const HAND = { rest: [.15, .22, .28, .32, .36], open: [.05, .06, .08, .1, .14], point: [.55, 0, .85, .9, .9], pen: [.6, .5, .6, .8, .85], chin: [.3, .35, .7, .8, .85] }, FINGERS = ["Thumb", "Index", "Middle", "Ring", "Little"];
 const HANDS = { talk: "open", sum: "open", ask: "open", adapt: "open", think: "chin", point: "point", write: "pen" };
 // Classroom action -> what the body does. One table for all teachers.
-const ACTS = { SPEAK: "talk", SUMMARIZE: "sum", DRAW: "write", DEMONSTRATE: "board", POINT: "point", HIGHLIGHT: "point", ASK: "ask", WAIT: "idle", LISTEN: "listen", ASSESS: "think", ADAPT: "adapt", PRAISE: "praise" };
+const ACTS = { SPEAK: "talk", SUMMARIZE: "sum", DRAW: "write", DEMONSTRATE: "board", POINT: "point", HIGHLIGHT: "point", ASK: "ask", WAIT: "idle", LISTEN: "listen", ASSESS: "think", ADAPT: "adapt", PRAISE: "praise", CARE: "care" };
 const LEVELS = [{ px: 2, spring: true, skip: 1 }, { px: 1, spring: true, skip: 2 }, { px: .7, spring: false, skip: 3 }];
 const VOWEL = { a: "aa", e: "ee", i: "ih", o: "oh", u: "ou", y: "ih" }, MOUTHS = ["aa", "ee", "ih", "oh", "ou"];
 
 const A = { ready: false, stats: {} };
 let R, scene, cam, vrm, cv, clock, raf = 0, pose = "idle", base = "idle", until = 0, talking = false, lastWord = 0, queue = [], qAt = 0, level = 0, frame = 0, slow = 0, fpsN = 0, fpsT = 0;
+let lean = 0, px = 0, goX = 0, homeX = 0, step = 0, facing = 0, stage = false, energy = 1;           // walking, and how lively this teacher is
 let smile = 0, view = "upper", aim = { arm: "left", ang: -60 * D }, headY = 1.4, t = 0, blink = 2, nodAt = -9;
 const mouth = {}, face = {}, eye = new THREE.Object3D(), eyeTo = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
 
@@ -42,6 +44,7 @@ A.load = async (url, opt = {}) => {
   const loader = new GLTFLoader(); loader.register(p => new VRMLoaderPlugin(p));
   const g = await loader.loadAsync(url); vrm = g.userData.vrm; if (!vrm) throw new Error("This file is not a VRM figure.");
   VRMUtils.removeUnnecessaryVertices(g.scene); if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(g.scene); if (vrm.meta && vrm.meta.metaVersion === "0") VRMUtils.rotateVRM0(vrm);
+  for (const n of opt.hide || []) { const o = vrm.scene.getObjectByName(n); if (o) o.visible = false }          // parts of a figure that stand in front of the board
   let tris = 0; vrm.scene.traverse(o => { o.frustumCulled = false; if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 });
   scene.add(vrm.scene); vrm.scene.updateMatrixWorld(true); const h = vrm.humanoid.getNormalizedBoneNode("head"); if (h) headY = h.getWorldPosition(new THREE.Vector3()).y;
   if (vrm.lookAt) vrm.lookAt.target = eye;
@@ -52,7 +55,24 @@ A.load = async (url, opt = {}) => {
 // put the picture into the page (the page is drawn again often, the picture is kept)
 A.place = host => { if (!A.ready || !host) return; if (cv.parentNode !== host) host.appendChild(cv); const w = host.clientWidth || 180, h = host.clientHeight || 220; if (A.w !== w || A.h !== h) { A.w = w; A.h = h; size() } if (!raf) { clock.getDelta(); raf = requestAnimationFrame(tick) } };
 function size() { const L = LEVELS[A.level]; R.setPixelRatio(Math.min(devicePixelRatio || 1, L.px)); R.setSize(A.w, A.h, false); cv.style.width = "100%"; cv.style.height = "100%"; cam.aspect = A.w / A.h; cam.updateProjectionMatrix() }
-A.view = v => { view = v; const y = v === "full" ? headY * .52 : headY - .2, d = v === "full" ? headY * 2.75 : 1.75, x = v === "board" ? .75 : 0; cam.position.set(x, y + (v === "full" ? .1 : .05), d); cam.lookAt(0, y, 0); return v };
+A.view = v => { view = v; const y = v === "full" ? headY * .52 : v === "stage" ? headY - .4 : headY - .2, d = v === "full" ? headY * 2.75 : v === "stage" ? 2.5 : 1.75, x = v === "board" ? .75 : 0; cam.position.set(x, y + (v === "full" ? .1 : .05), d); cam.lookAt(0, y, 0); return v };
+// a wide picture that also covers the board: the teacher has a place (0 = left edge, 1 = right edge) and walks to the board
+A.stage = (on, at = .18) => { stage = !!on; if (!on) { px = goX = homeX = 0; return } homeX = goX = px = worldAt((cv.getBoundingClientRect().left + A.w * at), 0).x };
+A.persona = p => { energy = Math.max(.3, Math.min(1.6, +(p && p.energy) || 1)) };
+const ray = new THREE.Vector3();
+function worldAt(x, y, z = 0) { const r = cv.getBoundingClientRect(); cam.updateMatrixWorld(); ray.set((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2, .5).unproject(cam).sub(cam.position); return ray.multiplyScalar((z - cam.position.z) / ray.z).add(cam.position) }
+// the real reach: shoulder, elbow and fingertip are worked out so that the finger is at the place, or the arm points at it when it is too far
+const S = new THREE.Vector3(), P = new THREE.Vector3(), U = new THREE.Vector3(), F = new THREE.Vector3(), E = new THREE.Vector3(), rest1 = new THREE.Vector3(), rest2 = new THREE.Vector3(), qp = new THREE.Quaternion(), qu = new THREE.Quaternion(), ql = new THREE.Quaternion(), TIP = .15, DEEP = .16;
+function reach(arm, write) {
+  const H = vrm.humanoid, up = H.getNormalizedBoneNode(arm + "UpperArm"), lo = H.getNormalizedBoneNode(arm + "LowerArm"), ha = H.getNormalizedBoneNode(arm + "Hand"); if (!up || !lo || !ha) return null;
+  up.getWorldPosition(S); P.copy(worldAt(aim.to.x, aim.to.y, S.z + DEEP)); if (write) { P.x += Math.sin(t * 9) * .006; P.y += Math.cos(t * 13) * .006 }
+  const a1 = lo.position.length(), a2 = ha.position.length() + TIP, v = U.copy(P).sub(S), far = v.length(), dist = Math.min(far, (a1 + a2) * .995); v.normalize();
+  const c1 = (a1 * a1 + dist * dist - a2 * a2) / (2 * a1 * dist), along = Math.max(-1, Math.min(1, c1)) * a1, off = Math.sqrt(Math.max(0, a1 * a1 - along * along));
+  E.set(arm === "left" ? .35 : -.35, -1, -.2); E.addScaledVector(v, -E.dot(v)).normalize(); E.multiplyScalar(off).addScaledVector(v, along);                          // the elbow hangs down
+  F.copy(v).multiplyScalar(dist).sub(E).normalize(); E.normalize(); rest1.copy(lo.position).normalize(); rest2.copy(ha.position).normalize();
+  up.parent.getWorldQuaternion(qp).invert(); qu.setFromUnitVectors(rest1, E.applyQuaternion(qp)); qp.invert().multiply(qu).invert(); ql.setFromUnitVectors(rest2, F.applyQuaternion(qp));
+  return { up, lo, ha, near: far <= a1 + a2 };
+}
 A.quality = n => { A.level = Math.max(0, Math.min(2, n)); A.auto = false; if (A.w) size() };
 
 // one classroom action. Unknown words are ignored, so the engine can grow without breaking the figure.
@@ -62,9 +82,12 @@ A.act = (name, m) => {
   if (name === "TALK") { talking = !!m; if (!m) { queue = []; if (!until && pose === base) pose = "idle" } else if (!until) pose = base; return }
   if (name === "WORD") { lastWord = now; queue = String(m || "").toLowerCase().replace(/[^a-z]/g, "").split("").filter(c => VOWEL[c]).slice(0, 4).map(c => VOWEL[c]); if (!queue.length) queue = ["ih"]; qAt = now; return }
   if (name === "LEVEL") { level = +m || 0; return }
-  if (name === "POINT" && m && cv.isConnected) { const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; aim.to = { x: m.x, y: m.y }; if (pose !== "write") { pose = base = "point"; until = 0 } return }
+  if (name === "POINT" && m && cv.isConnected) { const r = cv.getBoundingClientRect(), arm = m.x >= r.left + r.width / 2 ? "left" : "right", s = onScreen(arm + "UpperArm"), dx = m.x - s.x, dy = -(m.y - s.y); aim = arm === "left" ? { arm, ang: Math.atan2(dy, dx) } : { arm, ang: Math.atan2(-dy, -dx) }; aim.dx = dx; aim.dy = dy; aim.to = { x: m.x, y: m.y };
+    if (stage) { const w = worldAt(m.x, m.y, DEEP), up = vrm.humanoid.getNormalizedBoneNode("leftUpperArm"); up.getWorldPosition(S); const low = Math.max(0, S.y - w.y); lean = Math.max(0, Math.min(1, (low - .3) / .3)); const len = n => vrm.humanoid.getNormalizedBoneNode(n).position.length(), r = (len("leftLowerArm") + len("leftHand") + TIP) * .93, side = Math.sqrt(Math.max(.012, r * r - DEEP * DEEP - Math.min(low - lean * .12, r * .9) ** 2)); goX = Math.max(homeX, w.x + (pose === "write" ? .07 : 0) - side - (S.x - px)); aim.arm = "left" }                    // walk to the place and stand beside it
+    if (pose !== "write") { pose = base = "point"; until = 0 } return }
   if (name === "PRAISE") { nodAt = t; smile = now + 2200; if (talking || until) return }        // a nod and a smile never interrupt what the teacher is doing
-  const p = ACTS[name]; if (!p) return; pose = p; base = p === "adapt" || p === "praise" ? "idle" : p; until = p === "adapt" ? now + 1200 : p === "praise" ? now + 1800 : 0;
+  if (name === "HOME") { goX = homeX; return }
+  const p = ACTS[name]; if (!p) return; if (stage && !["write", "point", "board", "adapt", "praise"].includes(p)) goX = homeX; pose = p; base = p === "adapt" || p === "praise" ? "idle" : p; until = p === "adapt" ? now + 1200 : p === "praise" ? now + 1800 : 0;
 };
 
 function tick() {
@@ -73,16 +96,26 @@ function tick() {
   const dt = Math.min(clock.getDelta(), .1), now = performance.now(), k = 1 - Math.exp(-dt * 7); t += dt;
   if (until && now > until) { pose = base; until = 0 }
   const G = GESTURES[pose] || GESTURES.idle, side = aim.arm === "left" ? 1 : -1;
+  // walking: the body turns to where it goes, the legs and arms swing, and it stops softly
+  const gap = goX - px, walk = Math.abs(gap) > .012; if (walk) { const v = Math.sign(gap) * Math.min(Math.abs(gap) * 3.2, .75); px += v * dt; step += Math.abs(v) * dt * 8.5 }
+  facing += ((walk ? Math.sign(gap) * Math.min(1, Math.abs(gap) * 5) * 48 : 0) - facing) * k; const sw = walk ? Math.min(1, Math.abs(gap) * 6) : 0; vrm.scene.position.x = px; A.walking = walk;
+  const R1 = G.arm && aim.to ? (vrm.scene.updateMatrixWorld(true), reach(aim.arm, !!G.scribble)) : null; A.near = !!(R1 && R1.near && !walk);
   for (const b of BONES) {
     const n = vrm.humanoid.getNormalizedBoneNode(b); if (!n) continue; let [x, y, z] = G[b] || REST[b] || [0, 0, 0];
+    if (R1 && (n === R1.up || n === R1.lo)) { n.quaternion.slerp(n === R1.up ? qu : ql, Math.min(1, k * 1.5)); continue }
+    if (b === "leftUpperLeg" || b === "rightUpperLeg") { const g = b[0] === "l" ? 1 : -1; x += Math.sin(step) * g * 24 * sw }
+    if (b === "leftLowerLeg" || b === "rightLowerLeg") { const g = b[0] === "l" ? 1 : -1; x -= Math.max(0, Math.sin(step - 1.1) * g) * -38 * sw }
+    if (R1 && stage && (b === "spine" || b === "chest")) z -= lean * 13;                                        // bends to the lower lines
+    if (b === "hips") y += facing; if (b === "head" && facing) y -= facing * .5;
+    if (sw && !G.beat && (b === "leftUpperArm" || b === "rightUpperArm")) x += Math.sin(step) * (b[0] === "l" ? -1 : 1) * 14 * sw;
     if (G.arm && b === aim.arm + "UpperArm") { x = 0; y = 0; z = aim.ang / D }
     if (G.arm && b === aim.arm + "LowerArm") { x = 0; z = 0; y = -side * (4 + (G.scribble ? 14 + Math.sin(t * 9) * 10 : 0)) }
     if (b === "hips") y += (G.turn || 0) * side * 24 + Math.sin(t * .45) * 1.2;
     if (b === "spine") x += Math.sin(t * 1.5) * .9;                                         // breathing
     if (b === "chest") x += Math.sin(t * 1.5 + .6) * .7;
-    if (b === "head") { if (G.look === "board") { y += side * 16; x += aim.dy < 0 ? 14 : -6 } if (G.beat && talking) x += Math.sin(t * 2.3) * 1.6 * G.beat; if (t - nodAt < 1.3) x += Math.sin((t - nodAt) * 9.5) * 7 * (1 - (t - nodAt) / 1.3) }
-    if (G.beat && talking && b === "rightLowerArm") y += Math.sin(t * 2.9) * 9 * G.beat;
-    if (G.beat && talking && b === "rightHand") x += Math.sin(t * 2.9 + 1) * 10 * G.beat;
+    if (b === "head") { if (G.look === "board") { y += side * 16; x += aim.dy < 0 ? 14 : -6 } if (G.beat && talking) x += Math.sin(t * 2.3) * 1.6 * G.beat * energy; if (t - nodAt < 1.3) x += Math.sin((t - nodAt) * 9.5) * 7 * (1 - (t - nodAt) / 1.3) }
+    if (G.beat && talking && b === "rightLowerArm") y += Math.sin(t * 2.9) * 9 * G.beat * energy;
+    if (G.beat && talking && b === "rightHand") x += Math.sin(t * 2.9 + 1) * 10 * G.beat * energy;
     e.set(x * D, y * D, z * D, "XYZ"); n.quaternion.slerp(q.setFromEuler(e), k);
   }
   for (const s of ["left", "right"]) {
@@ -109,6 +142,7 @@ function onScreen(bone) { const n = vrm.humanoid.getNormalizedBoneNode(bone), r 
 // how many degrees the arm is off the target it points at
 A.aimError = () => { if (!aim.to) return null; const s = onScreen(aim.arm + "UpperArm"), h = onScreen(aim.arm + "Hand"), a = Math.atan2(h.y - s.y, h.x - s.x), b = Math.atan2(aim.to.y - s.y, aim.to.x - s.x); let d = (a - b) / D; d = ((d + 540) % 360) - 180; return +d.toFixed(1) };
 A.fingers = () => { const o = {}; for (const s of ["left", "right"]) o[s] = FINGERS.map(f => { const n = vrm.humanoid.getNormalizedBoneNode(s + f + "Proximal"); return n ? Math.round(2 * Math.acos(Math.min(1, Math.abs(n.quaternion.w))) / D) : null }); return o };
-A.state = () => ({ pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
+A.tip = () => { if (!aim.to) return null; const h = onScreen(aim.arm + "Hand"), e1 = onScreen(aim.arm + "LowerArm"), n = vrm.humanoid.getNormalizedBoneNode(aim.arm + "Hand"), l1 = n.position.length(), x = h.x + (h.x - e1.x) * TIP / l1, y = h.y + (h.y - e1.y) * TIP / l1; return Math.round(Math.hypot(x - aim.to.x, y - aim.to.y)) };
+A.state = () => ({ x: +px.toFixed(2), walking: !!A.walking, near: !!A.near, pose, base, talking, view, aim: { arm: aim.arm, deg: Math.round(aim.ang / D) }, mouth: Object.fromEntries(MOUTHS.map(m => [m, +(mouth[m] || 0).toFixed(2)])), ...A.stats });
 A.gestures = Object.keys(GESTURES); A.actions = Object.keys(ACTS);
 export default A;
