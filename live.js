@@ -35,6 +35,7 @@ const lvSpots = () => { const b=$(".sc .canvas"); return b?[...b.querySelectorAl
 // a part of the board that is out of sight comes into view before the teacher points at it; never while the student is typing
 const lvTop = () => { const t=scNarrow.matches&&$(".sc .teach"); return t&&getComputedStyle(t).position==="sticky"?t.offsetHeight+10:60 };       // on a phone the teacher and the words stay at the top
 const lvSee = e => { if(/^(?:INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||"")) return; const r=e.getBoundingClientRect(), s=e.closest(".scroll"), q=s&&s.getBoundingClientRect(); if(r.top<lvTop()||r.bottom>innerHeight-(scNarrow.matches?80:20)||(q&&(r.left<q.left||r.right>q.right+1))) e.scrollIntoView({block:"nearest",inline:"center",behavior:"instant"}); if(LV.d3) lv3Follow() };
+const lv3At = r => ({x:r.left+Math.min(r.width*.06,5),y:r.top+Math.min(r.height/2,26)});       // the finger stops where the text begins, so the hand never covers the words
 const lvUnmark = () => document.querySelectorAll(".sc .lv-now").forEach(e=>e.classList.remove("lv-now"));
 // the reply is performed: first the drawing, piece by piece, then each sentence with its own movement
 async function lvPerform(id){
@@ -42,7 +43,7 @@ async function lvPerform(id){
   if(plan[0]&&plan[0].acts.includes("DRAW")){ const els=lvSpots(); if(els.length){ if(!still) els.forEach(e=>e.classList.add("lv-hid")); lv3("DRAW"); for(const e of els){ if(!ok()) break; const r=e.getBoundingClientRect(); lv3("POINT",{x:r.left+Math.min(r.width*.7,180),y:r.top+Math.min(r.height/2,30)}); e.classList.remove("lv-hid"); await wait(still?0:Math.min(700,180+e.textContent.length*9,9000/els.length)) } els.forEach(e=>e.classList.remove("lv-hid")) } }
   for(const x of plan){ if(!ok()) return; lvUnmark(); const spots=lvSpots(), i=x.acts.includes("CARE")&&m.fixed?-1:lvMatch(x.say,spots.map(e=>e.textContent)), acts=x.acts.filter(a=>a!=="DRAW"), main=acts[acts.length-1];
     if(i<0) lv3("HOME"); lv3("LINE",[{act:i>=0&&main!=="ASK"?"POINT":main==="SUMMARIZE"?"SUMMARIZE":"SPEAK"}]); acts.forEach(a=>{ if(a!=="SPEAK"&&a!=="SUMMARIZE") lv3(a) });
-    if(i>=0){ lvSee(spots[i]); spots[i].classList.add("lv-now"); const r=spots[i].getBoundingClientRect(); if(main!=="ASK") lv3("POINT",{x:r.left+Math.min(r.width/2,160),y:r.top+Math.min(r.height/2,26)}) }
+    if(i>=0){ lvSee(spots[i]); spots[i].classList.add("lv-now"); const r=spots[i].getBoundingClientRect(); if(main!=="ASK") lv3("POINT",lv3At(r)) }
     LV.plan.push({say:x.say.trim(),acts:(x.acts.concat(i>=0?["POINT"]:[])),at:i>=0?spots[i].textContent.trim().slice(0,60):""}); lvNote(acts.join("+")+(i>=0?"+POINT":""),{real:true});
     await new Promise(done=>{ LV.perfDone=done; lvSay({say:x.say,off:x.off,ok,end:done,asks:main==="ASK"}) }); if(!ok()) return; lvMouth(false); if(main==="ASK") lv3("ASK"); await wait((main==="ASK"?650:260)/lvRate()) }
   if(!ok()) return; lvUnmark(); LV.perf=null; const c=m.check_result||{}; lv3(/\?["”’)]*\s*$/.test(m.body)?"LISTEN":"WAIT"); if(c.exercise&&(LV.led||lvOn())) lvSum();
@@ -186,7 +187,7 @@ function lvShow(){
 }
 function lvPoint(box,b){
   const o=box.getBoundingClientRect(), r=b.getBoundingClientRect(), to={x:Math.max(0,r.left-o.left-14),y:r.top-o.top+Math.min(r.height/2,26)}, from=LV.hand&&LV.hand.k===LV.key+":"+SC.step?LV.hand:{x:o.width-30,y:-10};
-  Promise.resolve().then(()=>{ const q=b.getBoundingClientRect(); lv3("POINT",{x:q.left+Math.min(q.width/2,160),y:q.top+Math.min(q.height/2,26)}) });      // after lv3Place has put the figure back on the page, or the pointing is lost
+  Promise.resolve().then(()=>{ const q=b.getBoundingClientRect(); lv3("POINT",lv3At(q)) });      // after lv3Place has put the figure back on the page, or the pointing is lost
   let h=box.querySelector(".lv-hand"); if(!h){ h=document.createElement("span"); h.className="lv-hand"; h.setAttribute("aria-hidden","true"); h.innerHTML='<svg viewBox="0 0 40 40" width="34" height="34"><path d="M4 20h22M18 10l10 10-10 10" fill="none" stroke="#17123a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20h22M18 10l10 10-10 10" fill="none" stroke="#ffc76a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>'; box.appendChild(h) }
   h.style.transform=`translate(${from.x-30}px,${from.y-17}px)`; LV.hand={x:to.x,y:to.y,k:LV.key+":"+SC.step};
   if(scMem("still")) h.style.transition="none"; requestAnimationFrame(()=>requestAnimationFrame(()=>{ h.style.transform=`translate(${to.x-30}px,${to.y-17}px)` }));
