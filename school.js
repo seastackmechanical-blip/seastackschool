@@ -54,7 +54,7 @@ async function scLoad(force){
   if(SC_ROUTES.includes(routeName())) render();
 }
 const scGate = () => ((SC.st||{}).state||{}).gate||{};
-const scAllowed = () => SC_LIVE || !!scGate().staff || !!window.SC_PREVIEW;
+const scAllowed = () => SC_LIVE || !!scGate().staff || !!scGate().tester || !!window.SC_PREVIEW;
 function scCourse(slug){
   const t=(SC.st.state.tutors||[]).find(x=>x.slug===slug); if(!t) return null;
   const c=SC.st.courses[slug]||{}, who=(SC.st.teachers||[]).find(x=>x.slug===c.teacher)||{};
