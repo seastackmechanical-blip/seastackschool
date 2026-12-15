@@ -132,7 +132,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-15zd";
+const ENGINE = "2026-12-15ze";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -171,7 +171,10 @@ Deno.serve(async (req: Request) => {
 
   if (new URL(req.url).pathname.includes("ai-tutor-next")) {
     const { data: staff } = await db.from("admins").select("user_id").eq("user_id", uid).maybeSingle();
-    if (!staff) return json({ ok: false, error: "This is not open yet." }, 403);
+    // listed testers (boss-only list; synthetic accounts) use the shared engine like staff, with their own limits
+    const em = (who?.user?.email || "").toLowerCase();
+    const { data: tester } = staff ? { data: null } : await db.from("tutor_testers").select("email").eq("email", em).maybeSingle();
+    if (!staff && !tester) return json({ ok: false, error: "This is not open yet." }, 403);
   }
 
   let body: Record<string, unknown> = {};
