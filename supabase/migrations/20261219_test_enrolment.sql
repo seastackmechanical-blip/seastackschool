@@ -5,12 +5,22 @@
 -- * certificates of test accounts are marked TEST and are NOT verifiable as genuine
 -- Counts and reports already exclude test accounts (is_test_account). AI usage and cost are NOT excluded: tutor_messages is untouched.
 
+-- the owner names each designated synthetic account and each course open for testing
+create table if not exists public.test_designated (user_id uuid primary key references auth.users(id) on delete cascade, added_at timestamptz not null default now());
+create table if not exists public.test_courses (tutor text primary key references public.tutors(slug) on delete cascade, added_at timestamptz not null default now());
+alter table public.test_designated enable row level security;
+alter table public.test_courses enable row level security;
+revoke all on public.test_designated, public.test_courses from anon, authenticated;
+insert into public.test_designated (user_id) select user_id from public.test_accounts where kind = 'adult' on conflict do nothing;
+insert into public.test_courses (tutor) select slug from public.tutors where slug in ('echo','vector-test') on conflict do nothing;
+
 alter table public.tutor_enrolments drop constraint if exists tutor_enrolments_source_check;
 alter table public.tutor_enrolments add constraint tutor_enrolments_source_check check (source in ('staff','payment','test'));
 
 create or replace function public.test_enrol_ok(p_uid uuid)
 returns boolean language sql stable security definer set search_path to '' as $$
-  select exists (select 1 from public.test_accounts t where t.user_id = p_uid and t.kind = 'adult')
+  select exists (select 1 from public.test_designated d where d.user_id = p_uid)
+     and exists (select 1 from public.test_accounts t where t.user_id = p_uid and t.kind = 'adult')
      and exists (select 1 from public.tutor_testers x join auth.users u on lower(u.email) = x.email where u.id = p_uid)
      and exists (select 1 from public.learners l where l.id = p_uid and l.birth_year is not null
                  and extract(year from now())::int - l.birth_year >= 18)
@@ -24,7 +34,9 @@ begin
   if tg_op = 'UPDATE' and (old.source = 'test') <> (new.source = 'test') then
     raise exception 'A test enrolment cannot be turned into a real one, or the reverse' using errcode = '42501';
   end if;
-  if new.source = 'test' and not public.test_enrol_ok(new.user_id) then
+  if new.source = 'test' and (not public.test_enrol_ok(new.user_id)
+      or not exists (select 1 from public.test_courses c where c.tutor = new.tutor)
+      or not exists (select 1 from public.admins a where a.user_id = new.granted_by and a.role = 'boss')) then
     raise exception 'Test enrolment is only for a synthetic adult test account on the tester list' using errcode = '42501';
   end if;
   return new;
@@ -75,3 +87,59 @@ returns json language sql stable security definer set search_path to '' as $$
     'lessons', (select count(*) from public.tutor_lessons l where l.tutor = c.tutor)) end
   from public.tutor_certificates c where c.id = p_id
 $$;
+
+-- country gate: one narrow exception, only for a test enrolment that passes every check above (re-checked here)
+do $$ declare d text; begin
+  d := pg_get_functiondef('public.country_gate_trg'::regproc);
+  if position('why := public.country_gate(''ai_enrolment''' in d) = 0 then raise exception 'country_gate_trg changed; review by hand'; end if;
+  d := replace(d, $r$why := public.country_gate('ai_enrolment', 'school', public.gate_sides(null, new.user_id));$r$,
+    $r$if new.source = 'test' and public.test_enrol_ok(new.user_id) and exists (select 1 from public.test_courses c where c.tutor = new.tutor)
+      and exists (select 1 from public.admins a where a.user_id = new.granted_by and a.role = 'boss') then why := null;  -- designated synthetic adult, owner-granted, test course only
+    else why := public.country_gate('ai_enrolment', 'school', public.gate_sides(null, new.user_id)); end if;$r$);
+  execute d;
+end $$;
+
+-- a test enrolment counts only while the account is still eligible (removing the tester or the designation closes it at the next request)
+create or replace function public.tutor_course_access(p_uid uuid, p_tutor text)
+returns json language sql stable security definer set search_path to '' as $$
+  select json_build_object(
+    'version', (select e.version from public.tutor_enrolments e where e.user_id = p_uid and e.tutor = p_tutor
+                 and (e.source <> 'test' or (public.test_enrol_ok(p_uid) and exists (select 1 from public.test_courses c where c.tutor = p_tutor)))),
+    'staff', exists (select 1 from public.admins x where x.user_id = p_uid),
+    'used', (select count(*) from public.tutor_messages m join public.tutor_conversations c on c.id = m.conversation_id
+              join public.tutor_lessons l on l.n = c.lesson where m.user_id = p_uid and m.role = 'user' and l.tutor = p_tutor),
+    'cap', (select course_cap from public.tutors where slug = p_tutor),
+    'free', (select free_lessons from public.tutors where slug = p_tutor),
+    'complete', not exists (select 1 from public.tutor_lessons l, jsonb_array_elements(l.exercises) e where l.tutor = p_tutor
+              and not exists (select 1 from public.tutor_progress p where p.user_id = p_uid and p.lesson = l.n and p.exercise = e->>'id')))
+$$;
+
+-- fresh attempt: moves the designated account's progress and levels for one course into an archive under a numbered run. Nothing is deleted
+-- from the archive; messages, costs and audit stay where they are.
+create table if not exists public.test_runs (id bigint generated always as identity primary key, user_id uuid not null, tutor text not null, started_at timestamptz not null default now(), started_by uuid);
+create table if not exists public.test_progress_archive (run_id bigint not null references public.test_runs(id), user_id uuid, lesson int, exercise text, passed_at timestamptz);
+create table if not exists public.test_levels_archive (run_id bigint not null references public.test_runs(id), row jsonb not null);
+alter table public.test_runs enable row level security;
+alter table public.test_progress_archive enable row level security;
+alter table public.test_levels_archive enable row level security;
+revoke all on public.test_runs, public.test_progress_archive, public.test_levels_archive from anon, authenticated;
+
+create or replace function public.boss_test_fresh(p_email text, p_tutor text)
+returns bigint language plpgsql security definer set search_path to '' as $$
+declare u uuid; rid bigint;
+begin
+  if not public.is_boss() then raise exception 'Only the admin boss can start a fresh test attempt' using errcode = '42501'; end if;
+  select id into u from auth.users where lower(email) = lower(btrim(coalesce(p_email,'')));
+  if u is null or not exists (select 1 from public.test_designated d where d.user_id = u) or not public.is_test_account(u) then
+    raise exception 'Only a designated synthetic test account can start fresh' using errcode = '42501'; end if;
+  insert into public.test_runs (user_id, tutor, started_by) values (u, p_tutor, (select auth.uid())) returning id into rid;
+  insert into public.test_progress_archive select rid, p.user_id, p.lesson, p.exercise, p.passed_at from public.tutor_progress p
+    join public.tutor_lessons l on l.n = p.lesson where p.user_id = u and l.tutor = p_tutor;
+  insert into public.test_levels_archive select rid, to_jsonb(v) from public.tutor_levels v join public.tutor_lessons l on l.n = v.lesson where v.user_id = u and l.tutor = p_tutor;
+  delete from public.tutor_progress p using public.tutor_lessons l where l.n = p.lesson and p.user_id = u and l.tutor = p_tutor;
+  delete from public.tutor_levels v using public.tutor_lessons l where l.n = v.lesson and v.user_id = u and l.tutor = p_tutor;
+  perform public.audit('tutor_test_fresh', 'test_run', rid::text, p_tutor, null, null);
+  return rid;
+end $$;
+revoke all on function public.boss_test_fresh(text, text) from public, anon;
+grant execute on function public.boss_test_fresh(text, text) to authenticated;
