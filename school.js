@@ -49,6 +49,7 @@ async function scLoad(force){
   SC.loading=true;
   const [r,lim]=await Promise.all([sb.rpc("school_state"),sb.rpc("tutor_limits")]); SC.lim=lim.data||null;
   SC.loading=false; SC.failed=!!r.error;
+  const em=((r.error&&r.error.message)||"").toLowerCase(); SC.why=!r.error?"":/session has ended|jwt|expired|not authenticated/.test(em)?"expired":/fetch|network|failed to fetch|load failed/.test(em)?"network":"server";
   SC.st = r.data || {state:{signed_in:false,lessons:[],tutors:[]},programs:[],teachers:[],courses:{},steps:{}};
   T.st = SC.st.state; T.reopened = true;
   if(SC_ROUTES.includes(routeName())) render();
@@ -119,7 +120,7 @@ function scRecordBand(slug){
   const r=SC.rec; return r.failed?"":`<section class="band"><div class="in"><h2>Your record</h2>${r.data?scRecordView(r.data,true):`<p class="sub">Loading…</p>`}<p class="sub sm">"Completed" means you passed every exercise. "Understanding shown" means you also did so without much trouble, or used the skill correctly in a new situation.</p>${r.data?xRecordExtras(slug):""}</div></section>`;
 }
 function scCoursePage(slug){
-  const c=scCourse(slug); if(!c) return scMsg("Course not found","This course is not open.",`<a class="b" href="#/school-preview">See the school</a>`);
+  const c=scCourse(slug); if(!c) return scWhyMsg("course");
   const n=c.lessons.length, t=c.teacher, nm=esc(t.name), pg=c.page, ex=pg.example, free=c.free_lessons??1, acc=c.access||{};
   let from=0; const groups=(pg.groups&&pg.groups.length?pg.groups:[{title:"Lessons",to:n}]).map(g=>{ const l=c.lessons.slice(from,g.to), s=from+1; from=g.to; return {t:g.title,s,l} }).filter(g=>g.l.length);
   const d=scDone(), next=c.lessons.find(l=>!scLessonDone(l,d))||c.lessons[0], started=c.lessons.some(l=>(l.exercises||[]).some(e=>d.has(l.n+":"+e.id)));
@@ -146,7 +147,7 @@ function scPage(){
   SC.who=who;
   if(!SC.st){ scLoad(); return `<div class="sc"><section class="band"><div class="in"><p>Loading…</p></div></section></div>` }
   if(r==="review") return xReview(a);          // the reviewer is not staff, so this page has its own check in the database
-  if(!scAllowed()) return scMsg("This page is not open yet","Seastack AI School is being prepared.",`<a class="b" href="#/">Go to the home page</a>`);
+  if(!scAllowed()) return scWhyMsg("school");
   return r==="course"?scCoursePage(a):r==="classroom"?scClassroom(a,b):r==="exam"?scExam(a):scSchoolPage();
 }
 const scPrevRender = render;
@@ -162,3 +163,15 @@ render = function(){
 // tutor.js removes the noindex mark on every page change; ours runs after it
 window.addEventListener("hashchange",()=>{ if(SC_ROUTES.includes(routeName())&&!SC_LIVE) aiSchoolNoindex(true) });
 if(SC_ROUTES.includes(routeName())) render();
+
+/* why a school page cannot open: say the real, safe reason (owner 15 Dec) */
+function scWhyMsg(what){
+  const home=`<a class="b" href="#/">Go to the home page</a>`, again=`<button type="button" class="b" onclick="scLoad(true)">Try again</button>`;
+  if(SC.why==="expired") return scMsg("Your sign-in has ended","Please sign in again. Your lesson continues from your last saved point.",`<a class="b" href="#/account">Sign in again</a> ${home}`);
+  if(SC.why==="network") return scMsg("No connection","We could not reach SeastackSchool. Your saved work is safe. Check your internet connection.",again);
+  if(SC.why==="server") return scMsg("Something went wrong on our side","Your saved work is safe. Please try again in a minute.",again);
+  const g=scGate();
+  if(what==="course"&&(g.tester||g.staff)) return scMsg("This course is not open to your account","It may be closed, or your enrolment may have ended. Your earlier work is kept.",`<a class="b" href="#/school-preview">See the school</a>`);
+  if(what==="school"&&(((SC.st||{}).state||{}).signed_in)) return scMsg("Your access is not active","Your AI School access is not open at the moment. Your earlier work is kept.",home);
+  return scMsg(what==="course"?"Course not found":"This page is not open yet",what==="course"?"This course is not open.":"Seastack AI School is being prepared.",home);
+}

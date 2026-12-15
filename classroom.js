@@ -146,7 +146,7 @@ async function scSend(text,key,scene){
   if(d.redacted){ T.note=d.redacted; const m=await sb.from("tutor_messages").select("body").eq("id",d.user_message).maybeSingle(); if(m.data) mine.body=m.data.body }
   const k=d.reply.check||{}; T.msgs.push({id:d.reply.id,role:"assistant",body:d.reply.body,fixed:d.reply.fixed,check_result:d.reply.check});
   SC.said=true;
-  if(k.exercise){ SC.ex=k.exercise; SC.step=3; SC.bm=null; SC.view="board"; if(key) scKeep(key,k.passed||scene?"":scMine(T.msgs[T.msgs.length-1])) }
+  if(k.exercise){ SC.ex=k.exercise; SC.step=3; SC.bm=null; SC.view="board"; if(key) scKeep(key,"") }
   else if(!lvOn()||k.board) {
     // the teacher moves the lesson on, but never takes the learner away from an answer they are writing
     const to=(k.step||0)-1; if(SC.step!==2&&SC.step!==4&&to>=0&&to<3&&!(k.board&&to===2)) SC.step=to;
@@ -195,17 +195,17 @@ function scExercise(l,list,d,s,label){
   const e=list.find(x=>x.id===SC.ex)||list.find(x=>!d.has(l.n+":"+x.id))||list[0], k=SC.key+":"+e.id, v=scDraft(k), ok=d.has(l.n+":"+e.id), was=scLast(e.id), fix=was&&(was.check_result.criteria||[]).find(x=>!x.met);
   return `${list.length>1?`<div class="picks" role="group" aria-label="Exercises">${list.map((x,i)=>`<button type="button" aria-pressed="${x.id===e.id}" onclick="SC.ex='${esc(x.id)}';render()">Exercise ${i+1}${d.has(l.n+":"+x.id)?" ✓":""}</button>`).join("")}</div>`:""}
     <p class="big">${esc(e.task.replace(/\b(?:exercise )?\d+([ab])\b/gi,(m,x)=>"Exercise "+(x.toLowerCase()==="a"?1:2)))}</p>${ok?`<p class="done"><b>Passed.</b> You can still practise it again.</p>`:""}
-    ${fix?`<p class="tip"><b>Work on one thing:</b> ${esc(fix.name)}. Leave the rest as it is.</p>`:""}
+    ${was&&!ok?`<p class="sub sm"><b>Your last answer:</b> ${esc(scMine(was))}</p>`:""}${fix?`<p class="tip"><b>Work on one thing:</b> ${esc(fix.name)}.</p>`:""}
     <p class="sub sm">Practice. Your teacher can give hints, but the answer is your own.</p>
     <label class="f">Your answer<textarea rows="4" maxlength="1800" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
     ${s.helper==="request"?`<div><div class="tiles">${SC_REQ.map(([n,f])=>{const on=f(v);return `<div data-req class="${on?"on":""}"><b>${n}</b><span>${on?"Seen":"Not yet"}</span></div>`}).join("")}</div><p class="sub sm">A quick hint while you type. Your teacher makes the real check.</p></div>`
       :`${!was&&label!=="Check my answer"?"":`<details><summary><b>What a good answer needs</b></summary><ul class="need">${e.criteria.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details>`}`}
     <div class="row"><button type="button" class="b" onclick="scAnswer('${esc(e.id)}')" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":label}</button><span class="sub sm" data-saved>${scSaved()}</span></div>`;
 }
-// after a hard start, a new situation shows whether the skill really moved across. The examiner marks it, not the teacher who helped.
+// every learner ends with a new situation: it shows whether the skill really moved across. The examiner marks it, not the teacher who helped.
 function scScene(c){
   const x=SC.scene; if(!x) return ""; const k=SC.key+":new", v=scDraft(k);
-  return `<div class="example stack"><h3>New challenge</h3><p class="sub">This idea was hard at first. On your own: use what you learned in a situation you have not seen. ${esc(c.teacher.name)} cannot help with this one, and you can try as often as you need.</p><p class="big">${esc(x.task)}</p>
+  return `<div class="example stack"><h3>New challenge</h3><p class="sub">Now on your own: use what you learned in a situation you have not seen. ${esc(c.teacher.name)} cannot help with this one. If it is not there yet, you get a different situation to try.</p><p class="big">${esc(x.task)}</p>
     <label class="f">Your answer<textarea rows="5" maxlength="1500" data-k="${esc(k)}" oninput="scType(this)" placeholder="Write it here">${esc(v)}</textarea></label>
     <div class="row"><button type="button" class="b" onclick="scSceneSend()" ${T.sending||scBlocked()?"disabled":""}>${T.sending?"Checking…":"Check my answer"}</button><button type="button" class="b g" onclick="scOwn()">Practise with ${esc(c.teacher.name)} first</button><span class="sub sm" data-saved>${scSaved()}</span></div></div>`;
 }
@@ -231,15 +231,16 @@ function scBoard(c,l,d){
     return `${drawn}<h2>${pass?"You have it all":!cr.some(x=>x.met)?"Not yet. Look at these points":miss===1?"Good start. One thing is missing":`Good start. ${miss} things are missing`}</h2>${mine?`<blockquote class="mine">${scQuote(mine,cr)}</blockquote>`:""}${scTicks(cr.map(x=>[x.name,x.met,x.met&&x.quote]))}${k.tip?`<p class="tip"><b>Tip:</b> ${esc(k.tip)}</p>`:""}
       <div class="row">${!pass?`<button type="button" class="b" onclick="scFix('${esc(k.exercise)}',${!base.some(e=>e.id===k.exercise)})">Fix one thing and try again</button>`:more?`<button type="button" class="b" onclick="SC.ex=null;scStep(2)">Next exercise</button>`:`<button type="button" class="b" onclick="SC.ex=null;scStep(4)">Go to Improve</button>`}</div>`;
   }
-  const shown=SC.level&&SC.level.status==="shown", done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);
-  return `${drawn}${!done&&SC.scene?"":`<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>`}${!done&&SC.scene?"":done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"Your answers show that you understand it.":SC.scene?"One thing is left: use the skill in a new situation.":""} ${s.improve&&!SC.scene&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
+  const chs=T.msgs.map(m=>m.check_result).filter(k=>k&&k.exercise==="challenge"), indep=chs.some(k=>scPassed(k)), usedUp=!indep&&chs.length>0&&!SC.scene;
+  const shown=indep, done=scLessonDone(l,d), next=c.lessons.find(x=>x.pos===l.pos+1);   // "understand" only after an independent pass in a new situation
+  return `${drawn}${!done&&SC.scene?"":`<h2>${done?(shown?"You understand this lesson":"Lesson complete"):"Make it better"}</h2>`}${!done&&SC.scene?"":done?`<p class="done"><b>You passed every exercise in this lesson.</b> ${shown?"You also used the skill on your own in a new situation.":SC.scene?"One thing is left: use the skill on your own in a new situation.":usedUp?`You have tried both new situations. That is fine: practise with ${nm} using new examples, then come back to this lesson later.`:""} ${s.improve&&!SC.scene&&!d.has(l.n+":"+s.improve.id)?"One extra challenge is below if you want it.":""}</p>`:`<p class="big sub">Take one thing from the feedback, change it and send it again.</p>`}
     ${done&&!SC.scene?lvReviewHtml(l):""}
     ${done&&next?`<div><button type="button" class="b" onclick="scPick('${c.slug}',${next.pos})">Open lesson ${next.pos}: ${esc(next.title)}</button></div>`:""}
     ${SC.scene?scScene(c):s.improve?scExercise(l,[s.improve],d,{},done?"Check the extra challenge":"Check my improvement"):!done?`<div><button type="button" class="b" onclick="SC.ex=null;scStep(2)">Go to the exercises</button></div>`:""}
     ${done&&!next&&c.enabled!==false&&c.lessons.every(x=>scLessonDone(x,d))?certBox(c):""}`;
 }
 // start the next try from the learner's own words, not from an empty box
-function scFix(id,extra){ const k=SC.key+":"+id, m=scLast(id); if(m&&!scDraft(k)) scKeep(k,scMine(m)); SC.ex=id; scStep(extra?4:2) }
+function scFix(id,extra){ SC.ex=id; scStep(extra?4:2) }   // the box starts empty; the last answer stays visible above it and in the chat
 
 /* ---------- the teacher, beside the board ---------- */
 const SC_SAY = ["Read the board first. Then press Start, and I will lead the lesson.","Look closely at the example. Which part makes the difference?","Write your own answer. I will check it against clear criteria.","I mark your own words here, and show what is missing.","One more change often makes the biggest difference."];
@@ -284,7 +285,7 @@ function scAgain(id){ SC.bm=id; if(SC.step>1) SC.step=0; SC.view="board"; render
 
 /* ---------- the room ---------- */
 function scClassroom(slug,pos){
-  const c=scCourse(slug), g=scGate(), s=SC.st.state; if(!c||!c.lessons.length) return scMsg("Course not found","This course is not open.",`<a class="b" href="#/school-preview">See the school</a>`);
+  const c=scCourse(slug), g=scGate(), s=SC.st.state; if(!c||!c.lessons.length) return scWhyMsg("course");
   const l=c.lessons.find(x=>x.pos===+pos)||c.lessons[0], back=`<a class="b g" href="#/course/${c.slug}">Back to the course</a>`;
   if(!s.signed_in) return scMsg("Sign in to start",`Your lessons and progress are saved to your account.`,`<a class="b" href="#/account">Sign in or create an account</a>${back}`);
   if(!g.open) return scMsg("Not open yet","Our AI teachers are being tried by a small group first.",back);
