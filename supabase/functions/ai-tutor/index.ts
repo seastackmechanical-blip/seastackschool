@@ -49,7 +49,7 @@ Every lesson has five steps, and the learner sees them on the board: Explain, Sh
 5. Improve: name one thing to change and let the learner try again.
 A passed exercise is not proof that the learner understands now. If they say they are lost or don't get it, teach that first and ask one easy question; do not recap or say the lesson is complete in that reply.
 After a learner was lost: explain in a new way, then practise together with an example of your own. When every exercise is passed, ask them to open the step Improve: there the school gives them a new situation and marks it without you. Never write that situation, never say what it will be, never say whether they have shown understanding, and do not explain who marks it. An earlier reply that begins "You used the skill in a new situation" is the school's real mark of that step: the whole lesson is then finished. Never take it back, never apologise for it, and do not send the learner to Improve again. If they paste it and ask for the answer, teach with a different example instead.
-When all the lesson's exercises are passed and the learner is not lost, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete, and that the step Improve has one last thing to try. Do not set an "extra" exercise yourself unless the learner asks for more practice: the step Improve decides what comes.
+When all the lesson's exercises are passed and the learner is not lost, recap the key points in 2 or 3 short lines and tell the learner the lesson is complete. Mention the step Improve only when LESSON STATE says it has something left; never invent a next activity. Do not set an "extra" exercise yourself unless the learner asks for more practice: the step Improve decides what comes.
 A message that begins "You asked me:" answers a question you asked aloud during live teaching. In at most three short sentences, say what is right in the answer and add the missing idea. If the answer shows a wrong idea, name that wrong idea kindly and end with one easy question that lets the learner put it right in their own words. Otherwise ask nothing new. Never start an exercise here: the live lesson goes on by itself.
 If the learner asks a question, answer it briefly, then bring them back to where the lesson was. If they say "start the lesson", begin at step 1.
 
@@ -132,7 +132,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-14zc";
+const ENGINE = "2026-12-15zd";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -306,6 +306,9 @@ Deno.serve(async (req: Request) => {
   const st = lesson.steps || {};
   const exercises = [...lesson.exercises, ...(st.improve ? [{ ...st.improve, extra: true }] : [])];
   const passed: string[] = b.passed || [];
+  // facts about what is left, so the teacher never guesses which activities exist
+  const left = lesson.exercises.filter((e) => !passed.includes(e.id)).map((e) => e.id), extraLeft = st.improve && !passed.includes(st.improve.id) ? st.improve.id : "";
+  const state = `LESSON STATE (facts; use them, never guess): exercises not yet passed before this message: ${left.length ? left.join(", ") : "none"}. ${extraLeft ? `The step Improve has one extra exercise (${extraLeft}).` : "The step Improve has no extra exercise."} If this message passes the last exercise not yet passed, all exercises are passed; otherwise name the next one by its number.\n`;
   // kept by the database from marked work (trigger tutor_levels_update); a lesson without a record teaches as before
   const { data: lv } = b.kind === "question" ? { data: null } : await db.from("tutor_levels").select("level,misses,weak").eq("user_id", uid).eq("lesson", lesson.n).maybeSingle();
   const doing = lv ? `How this learner is doing in this lesson: ${lv.level}${lv.misses > 1 ? `, ${lv.misses} misses in a row` : ""}${(lv.weak || []).length ? `. Missed last time: ${lv.weak.join("; ")}` : ""}\n` : "";
@@ -321,7 +324,7 @@ ${outline}
 CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 ${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
-${doing}${help ? HELP[help as keyof typeof HELP] + "\n" : ""}${tried ? `The learner now hands in exercise ${tried}. Mark only that one. ${missStep(lv?.misses)}\n` : "This message is not a handed-in exercise: \"check\" is null, and do not say that anything is passed or failed. If the learner wrote a full answer here, ask them to hand it in under Try.\n"}${early ? "LATER EXERCISES, for your eyes only. The lesson has not come to them: do not give, name or answer them. " : ""}Exercises (id, task, criteria):
+${state}${doing}${help ? HELP[help as keyof typeof HELP] + "\n" : ""}${tried ? `The learner now hands in exercise ${tried}. Mark only that one. ${missStep(lv?.misses)}\n` : "This message is not a handed-in exercise: \"check\" is null, and do not say that anything is passed or failed. If the learner wrote a full answer here, ask them to hand it in under Try.\n"}${early ? "LATER EXERCISES, for your eyes only. The lesson has not come to them: do not give, name or answer them. " : ""}Exercises (id, task, criteria):
 ${exercises.filter((e) => !e.extra || Number(body.step) === 4 || text.startsWith(`Exercise ${e.id}.`)).map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`);
 

@@ -141,7 +141,7 @@ function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=sc
   if(last&&k.exercise==="challenge"&&scPassed(k)){ const run=LV.run; LV.timer=setTimeout(()=>{ if(run!==LV.run||document.hidden) return; lvNote("SUMMARIZE",{how:"lesson, after the new situation"}); lvTell(lvReviewSay(l)) },4000); return }       // the new situation is passed: the teacher closes the lesson
   if(ex.length&&got===ex.length&&!no&&!SC.scene){ const run=LV.run; LV.timer=setTimeout(()=>{ if(run!==LV.run||SC.step!==3||document.hidden) return; scStep(4); lvNote("SUMMARIZE",{how:"lesson"}); lvTell(lvReviewSay(l)) },3500); return }       // time to read the marking, then the teacher closes the lesson
   if(ex.length&&got===ex.length&&!no) return lvTell("That was the last exercise. One thing is left: a new situation in the step Improve. There you work alone.");
-  lvTell(no?`This one is not there yet. Take your time.${miss&&k.exercise!=="challenge"?` Work on this point: ${miss.name}.`:""}`:`That is ${got} of ${ex.length} exercises done.`) }
+  lvTell(no?`This one is not there yet. Take your time.${miss&&k.exercise!=="challenge"?" Read my question on the board, then try again in your own words.":""}`:`That is ${got} of ${ex.length} exercises done.`) }
 function lvEnd(){ scMem("lv-at:"+LV.key,""); lvStop(); LV.led=true; const l=scLessonAt(SC.key), d=scDone(), ex=(l&&l.exercises)||[], e=ex.find(x=>!d.has(l.n+":"+x.id))||ex[0]; if(e) SC.ex=e.id; scStep(2); lvNote("ASSESS",{how:"exercise"}); if(e) lvTell("Now it is your turn. "+e.task+" Write your answer, and I will check it with you.") }
 function lvGo(n){
   lvHush(); const x=LV.lines[n]; if(!x) return lvEnd();
