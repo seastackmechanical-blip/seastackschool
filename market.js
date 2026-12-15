@@ -57,7 +57,41 @@ function mkTestLab(){ const L=MK.test; if(!L){ mkTestLoad(); return mkPage("test
   if(L.err||!L.boss) return mkPage("testlab",`<section class="band sand tight"><div class="in"><p class="note">${esc(L.err||"Only the admin boss can open this page.")}</p></div></section>`);
   return mkPage("testlab",`<section class="band tight"><div class="in"><h1>Test accounts</h1><p class="sub">Six internal accounts with made-up details, for testing only. They have no password and get no email. Each use is recorded in the staff history.</p></div></section>
   <section class="band sand tight"><div class="in"><div class="card stack"><h3>${L.on?"Test accounts are on":"Test accounts are off"}</h3><p class="sub sm">Switching them off ends every test session at once. Nobody can start a new one until you switch them on again.</p><div class="row"><label class="f sm">Reason${mkIn("tsreason","","input",'maxlength="300"')}</label><button class="b g s" onclick="mkTestSwitch(${!L.on})">${L.on?"Switch off now":"Switch on"}</button></div></div><div class="card stack">${L.list.length<6?`<p>${L.list.length} of 6 exist.</p><div><button class="btn" onclick="mkTestEnsure()">Create the missing test accounts</button></div>`:""}
-    ${Object.keys(MK_TKINDS).map(k=>{ const has=L.list.find(x=>x.kind===k); return `<div class="row" style="align-items:center"><span style="flex:1"><b>${MK_TKINDS[k]}</b><br><span class="sub sm">${has?esc(has.label):"not created yet"}</span></span>${has&&L.on?`<button class="btn sm" onclick="mkTestAs('${k}')">Use this account</button>`:""}</div>` }).join("")}</div></div></section>`) }
+    ${Object.keys(MK_TKINDS).map(k=>{ const has=L.list.find(x=>x.kind===k); return `<div class="row" style="align-items:center"><span style="flex:1"><b>${MK_TKINDS[k]}</b><br><span class="sub sm">${has?esc(has.label):"not created yet"}</span></span>${has&&L.on?`<button class="btn sm" onclick="mkTestAs('${k}')">Use this account</button>`:""}</div>` }).join("")}</div></div></section>${mkTam()}`) }
+/* ---------- owner only: test account management (all synthetic accounts, marks, pilot access, sign-in, history) ---------- */
+// Every change asks for a reason and a second click, and the database checks again that it is the owner and a test account.
+const MK_TACTS = {marketplace_booking:"Marketplace booking", messaging:"Messaging", reviews:"Reviews", school:"School features", affiliate:"Affiliate features"};
+async function mkTamLoad(){ const r=await sb.rpc("admin_test_accounts"); MK.tam=r.error?{err:r.error.message}:r.data; if(routeName()==="testlab") render() }
+function mkTamAsk(id,what,value,label){ const a=(MK.tam.accounts||[]).find(x=>x.id===id); MK.tc={id,what,value,label,name:a?a.name||a.email:""}; MK.d.tcreason=""; MK.d.tcacts=what==="activities"?[...(a&&a.activities||[])]:[]; render(); setTimeout(()=>{ const e=document.querySelector('[data-k="tcreason"]'); if(e) e.focus() },0) }
+async function mkTamDo(){ const c=MK.tc, why=(MK.d.tcreason||"").trim(); if(!c) return; if(why.length<3) return toast("Write the reason first");
+  const btn=document.getElementById("tcgo"); if(btn){ if(btn.disabled) return; btn.disabled=true }
+  const r = c.what==="mark" ? await sb.rpc("admin_test_mark",{p_user:c.id,p_on:c.value,p_reason:why})
+          : await sb.rpc("admin_test_account_set",{p_user:c.id,p_what:c.what,p_value:c.what==="activities"?MK.d.tcacts:c.value,p_reason:why});
+  if(r.error){ if(btn) btn.disabled=false; return toast(r.error.message) }
+  MK.tc=null; toast("Done: "+c.label); await mkTamLoad() }
+function mkTam(){
+  const T=MK.tam; if(T===undefined){ MK.tam=null; mkTamLoad() }
+  if(!T) return `<section class="band tight"><div class="in"><h2>All test accounts</h2><p>Loading…</p></div></section>`;
+  if(T.err) return `<section class="band tight"><div class="in"><h2>All test accounts</h2><p class="note">${esc(T.err)}</p></div></section>`;
+  const yes=(b,t,f)=>`<span class="tag" style="${b?"":"opacity:.75"}">${b?t:f}</span>`, c=MK.tc;
+  const btn=(a,what,value,label,cls="btn sm s")=>`<button class="${cls}" onclick="mkTamAsk('${a.id}','${what}',${JSON.stringify(value)},'${esc(label)}')">${esc(label)}</button>`;
+  const row=a=>{ const st=a.is_test?(a.lab?"TEST (lab account)":"TEST (owner mark)"):"Pending: not marked as TEST";
+    return `<div class="card stack" style="gap:8px"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><b>${esc(a.name||"(no name)")}</b> <span class="tag">${esc(a.role)}</span><br>
+      <span class="sub sm">${esc(a.email||"")} · ID ${esc(a.id)}</span></div><span class="tag" style="${a.is_test?"":"background:#fff3cd"}">${st}</span></div>
+      <div class="row sm" style="gap:6px;flex-wrap:wrap">${yes(a.pilot,"Marketplace pilot: on","Marketplace pilot: off")}${yes(a.active,"Sign-in: active","Sign-in: deactivated")}${yes(!a.ai_access,"AI School: no access","AI School: has access (managed by the AI School)")}${yes(!a.staff,"Staff rights: none","Staff account")}<span class="tag">${a.is_test?"Payments: blocked for test accounts":"Payments: none (online payment is off)"}</span></div>
+      ${a.marked?`<p class="sub sm">Allowed testing: ${a.activities.length?a.activities.map(x=>esc(MK_TACTS[x]||x)).join(", "):"none listed yet"}. Reason marked: ${esc(a.mark_reason||"")}</p>`:""}
+      ${a.staff?`<p class="sub sm">Staff accounts are not managed here.</p>`:`<div class="row" style="gap:8px;flex-wrap:wrap">
+        ${a.lab?"":a.marked?btn(a,"mark",false,"Remove TEST classification","btn sm s"):btn(a,"mark",true,"Mark as TEST","btn sm")}
+        ${a.is_test?btn(a,"pilot",!a.pilot,a.pilot?"Remove marketplace pilot access":"Give marketplace pilot access")+btn(a,"active",!a.active,a.active?"Deactivate sign-in":"Reactivate sign-in")+(a.marked?btn(a,"activities",null,"Allowed testing activities"):""):""}</div>`}</div>` };
+  const ask=c?`<div class="card stack" role="dialog" aria-labelledby="tchead" style="border:2px solid var(--violet-36,#5b3fb5)"><h3 id="tchead">Confirm: ${esc(c.label)}</h3><p class="sub">Account: <b>${esc(c.name)}</b>. This is recorded in the history with your name and the reason.</p>
+      ${c.what==="activities"?`<fieldset class="stack" style="border:0;padding:0"><legend class="sm">Allowed testing activities (a record for the team; the safety rules stay the same)</legend>${Object.entries(MK_TACTS).map(([k,t])=>`<label class="tick"><input type="checkbox" ${(MK.d.tcacts||[]).includes(k)?"checked":""} onchange="MK.d.tcacts=this.checked?[...MK.d.tcacts,'${k}']:MK.d.tcacts.filter(x=>x!=='${k}')"> <span>${t}</span></label>`).join("")}</fieldset>`:""}
+      <label class="f sm">Reason (required)${mkIn("tcreason","For example: booking concurrency tests, approved 15 Dec","input",'maxlength="300"')}</label>
+      <div class="row"><button class="btn" id="tcgo" onclick="mkTamDo()">Confirm</button><button class="btn s" onclick="MK.tc=null;render()">Cancel</button></div></div>`:"";
+  const L=T.log||[];
+  return `<section class="band tight"><div class="in stack"><h2>All test accounts</h2><p class="sub">Lab accounts, accounts you marked as TEST, and new accounts on the reserved test address that are waiting for your decision. Only you can see or change this page; real accounts cannot be changed here.</p>${ask}
+    ${(T.accounts||[]).map(row).join("")||"<p>No synthetic accounts.</p>"}
+    <details class="card"><summary><b>History</b> (${L.length})</summary><div class="stack sm" style="margin-top:8px">${L.length?L.map(g=>`<div><b>${esc(new Date(g.at).toLocaleString())}</b>: ${esc(g.action)} · ${esc(g.account||g.user_id)} · by ${esc(g.by_whom||"system")}<br><span class="sub">${esc(g.reason)}${g.detail?" ("+esc(g.detail)+")":""}</span></div>`).join(""):"<p class='sub'>No changes yet.</p>"}</div></details></div></section>`;
+}
 const mkSay = (h,t,b="") => mkPage("",`<section class="band"><div class="in"><div class="stack"><h2>${h}</h2><p class="big sub">${t}</p><div class="row">${b}</div></div></div></section>`);
 
 /* ---------- times: the fixed weekly time of a class, plus the teacher's open hours ---------- */
