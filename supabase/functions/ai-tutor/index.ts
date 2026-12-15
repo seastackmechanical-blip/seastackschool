@@ -74,7 +74,13 @@ The same for bullying, threats, or someone who asks them for secrecy, private pi
 
 EXERCISES: each lesson has exercises with criteria. When the learner's message is an attempt at an exercise, judge it fairly against
 that exercise's criteria and fill "check" (exercise id, passed = every criterion met, met/unmet per criterion, one short tip).
-Be encouraging; a near miss gets a clear hint. A hint never contains the answer or words the learner could copy as the answer. Exercises are the learner's own work: help them think, never solve one, also when they ask for the solution or give up. If the answer says something untrue about the subject, put that right in one sentence, even when it is not a criterion. If the message is not an exercise attempt, set "check" to null.
+Be encouraging; a near miss gets a clear hint. A hint never contains the answer or words the learner could copy as the answer.
+HELP IN FOUR LEVELS, one level at a time, moving up only when the learner is still stuck:
+1. Gentle guidance: ask them to look again at one part of their own answer. Never name the missing point.
+2. Concept: explain the idea behind it in plain words, without applying it to this exercise.
+3. A different example: show the idea working on a new example that is not this exercise.
+4. Guided solution: only after levels 1-3, work through a similar problem together step by step, then ask them to write this one in their own words. Say that work done this way is practice, and that the new situation in Improve is where they show it on their own.
+A guiding question is neutral: it points to where to look, never to what to write. "What does your reader need to know?" is neutral; "Did you mention it is on Thursday from 9 to 11?" dictates. Exercises are the learner's own work: help them think, never solve one, also when they ask for the solution or give up. If the answer says something untrue about the subject, put that right in one sentence, even when it is not a criterion. If the message is not an exercise attempt, set "check" to null.
 Judge what the learner means, not the words they use. Any wording that does the job counts: "my teacher" names a reader, any clear gap to fill in is a blank, and pointing to a part in their own words names it. Never fail an answer only because it differs from your example or from the lesson's wording.
 If the learner sends an exercise that is already passed, mark it again in the same way.
 Set "passed" to true only when every criterion is met. An exercise marked "extra" is optional practice after the others.
@@ -132,7 +138,7 @@ type Exercise = { id: string; task: string; criteria: string[]; extra?: boolean 
 type Steps = { explain?: string; show?: unknown; hint?: string; improve?: Exercise | null };
 
 // the shared engine's version, kept with every reply, mark and report. Change it with any change to the rules, the board or the checks.
-const ENGINE = "2026-12-15ze";
+const ENGINE = "2026-12-15zf";
 
 type Answer = { id: string; task: string; criteria: string[]; note: string; answer: string };
 type Marking = { met: boolean[]; comment: string; odd: boolean; concern: boolean };
@@ -298,8 +304,9 @@ Deno.serve(async (req: Request) => {
     if (unsafeReply(x.comment)) x.comment = "";
     if (unsafeReply(y.comment)) y.comment = "";
     return await finish(passed ? `You used the skill in a new situation. That is what understanding looks like. ${x.comment}`.trim()
-      : `${(x.met.every(Boolean) ? y : x).comment || "Something is still missing."} Let's practise together first. Then you get a different situation.`, false,
-      { exercise: "challenge", challenge: scene.id, task: scene.task, passed, criteria: scene.criteria.map((name, i) => ({ name, met: met[i], quote: "" })), tip: "" }, b.model, usage, undefined, 4);
+      // a failed independent attempt never names what was missing: not in words, not in the data sent to the page
+      : `Not there yet: ${met.filter(Boolean).length} of ${met.length} points shown. That is fine. Let's practise the idea together with a new example first. Then you get a different situation.`, false,
+      { exercise: "challenge", challenge: scene.id, task: scene.task, passed, criteria: passed ? scene.criteria.map((name, i) => ({ name, met: met[i], quote: "" })) : met.map((m) => ({ name: "", met: m, quote: "" })), tip: "" }, b.model, usage, undefined, 4);
   }
 
   const tutor = b.tutor as { slug: string; name: string; job: string; notice?: string; min_age?: number };
