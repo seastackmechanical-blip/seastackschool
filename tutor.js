@@ -104,7 +104,7 @@ function tutorPicker(tu){
   return `<div class="chips" role="group" aria-label="Choose an AI teacher" style="margin-bottom:14px">${list.map(t=>`<a class="chip" href="#/tutor/${t.slug}" aria-pressed="${t.slug===tu.slug}" style="text-decoration:none;display:inline-flex;gap:6px;align-items:center">${ECHO_SVG(20,t.color,t.name)}${esc(t.name)} · ${esc(t.subject)}${t.enabled===false?" (hidden: staff only)":""}</a>`).join("")}</div>`;
 }
 const TUTOR_RULES = `<ul class="small" style="margin:8px 0 0;padding-left:18px">
-  <li><b>Who it's for:</b> people aged 13 and over. Under 18, a parent or guardian has to agree first. We'll email them.</li>
+  <li><b>Who it's for:</b> adults (18 and over) during this test period. Learners under 18 cannot use the AI teachers yet.</li>
   <li>AI teachers can make mistakes. Check anything important.</li>
   <li>They won't help with homework you'll hand in as your own, or with medical, legal or money advice.</li>
   <li>Don't share personal details like your address, school or phone number. If you do, we'll remove them.</li>
@@ -124,7 +124,7 @@ function tutorPage(){
   if(!g.open) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice" style="margin-bottom:14px">You're signed in as <b>${esc((A.user&&A.user.email)||"")}</b>. This account isn't on the tester list yet, so the AI teachers are locked for it. Our AI teachers are being tried by a small group first. If you're staff or a tester, sign out and sign in with that account (My account → Sign out).</div>${courseFacts(tu)}<h3>The ${lessons.length} lessons</h3>${outline}</div>`;
   if(!lessons.length) return `<div class="wrap page" style="max-width:760px">${head}<div class="notice">This tutor has no lessons yet.</div></div>`;
   if(!g.accepted) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Good to know before you start</h3>${TUTOR_RULES}
-    ${g.under13?`<div class="notice" style="margin-top:12px">AI teachers are for people aged 13 and over.</div>`:`<button class="btn" style="margin-top:14px" onclick="tutorAccept()">I understand: start learning</button>`}</div></div>`;
+    ${(g.under13||g.minor)?`<div class="notice" style="margin-top:12px">AI teachers are for adults (18 and over) during this test period.</div>`:`<button class="btn" style="margin-top:14px" onclick="tutorAccept()">I understand: start learning</button>`}</div></div>`;
   if(g.minor && !g.consented && !g.under13) return `<div class="wrap page" style="max-width:760px">${head}<div class="box"><h3 style="margin-top:0">Ask a parent or guardian</h3>
     <p>Because you're under 18, a parent or guardian needs to agree before you use the AI teachers. We'll email them what the AI teachers are and what is saved. They unlock when your parent presses "I agree".</p>
     ${g.consent_requested_at?`<div class="notice" style="margin-bottom:10px">We emailed ${esc(g.parent_email)}. Waiting for them to agree.</div>`:""}
