@@ -114,7 +114,7 @@ function lvOpen(l){
 const lvRate = () => (+scMem("lv-speed")||1)*LV.ease;
 function lvSpeed(){ const now=+scMem("lv-speed")||1; scMem("lv-speed",now===1?"0.85":now<1?"1.15":""); lvGo(LV.n) }
 const lvAt = () => Math.max(0,+scMem("lv-at:"+SC.key)||0);
-function lvStart(resume){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); const o=lvOpen(l), at=resume?lvAt():0; Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:(o?[o]:[]).concat(lvLines(l)).map(lvNorm),slug:c.slug,pre:at?"Welcome back. We stopped here. ":"",lost:0,ease:1,hand:null,told:-1,t0:Date.now(),log:[]}); lvGo(Math.min(at,LV.lines.length-1)) }
+function lvStart(resume){ const c=scCourse(SC.key.split("/")[0]), l=scLessonAt(SC.key); if(!c||!l) return; lvHush(); if(!resume||!scMem("lv-sit:"+SC.key)) scMem("lv-sit:"+SC.key,String(Date.now())); /* a new sitting: the closing summary speaks only about this one */ const o=lvOpen(l), at=resume?lvAt():0; Object.assign(LV,{on:true,hold:false,asked:false,key:SC.key,lines:(o?[o]:[]).concat(lvLines(l)).map(lvNorm),slug:c.slug,pre:at?"Welcome back. We stopped here. ":"",lost:0,ease:1,hand:null,told:-1,t0:Date.now(),log:[]}); lvGo(Math.min(at,LV.lines.length-1)) }
 // twice "say it again" or "stop": the teacher slows down without being asked
 function lvLost(){ const st=lvStyle(); if(++LV.lost===(st.slow_after||2)&&LV.ease===1){ LV.ease=.88; LV.pre=(st.say_slower||"I will go a little slower now.")+" "; lvNote("ADAPT",{how:"slower"}) } }
 function lvAgain(){ lvLost(); lvGo(LV.n-1) }
@@ -123,11 +123,13 @@ function lvStop(){ lvHush(); lvEar(false); LV.on=LV.hold=LV.asked=LV.earAsk=fals
 function lvVoice(t,rate){ const u=new SpeechSynthesisUtterance(t), v=lvStyle(), lg=(u.lang=document.documentElement.lang||"en").slice(0,2), vs=speechSynthesis.getVoices(), me=vs.find(o=>o.localService&&o.lang.startsWith(lg))||vs.find(o=>o.localService); if(me) u.voice=me; u.rate=rate||(v.rate||1)*lvRate(); u.pitch=v.pitch||1; return u }
 function lvTell(t){ if(LV.mute) return; if(LV.d3){ lvHush(); const run=LV.run; LV.quiet=true; lv3("LINE",[{act:"SPEAK"}]); return lvSay({say:t,ok:()=>run===LV.run,end:()=>{ LV.quiet=false; lvMouth(false); lv3("WAIT") }}) } LV.heard=t; const dev=()=>{ if(window.speechSynthesis) speechSynthesis.speak(lvVoice(t)) }; if(lvNat()&&t.length<=1200) lvAzure(t).then(a=>{ if(!a) return dev(); if(window.speechSynthesis) speechSynthesis.cancel(); a.play().catch(dev) }); else dev() }
 // the end of a lesson: what the student's own marked work shows. Only from the recorded marks, never from the AI's opinion, so it cannot contradict them.
+// marks of this sitting only; earlier sittings stay in the record but do not shape today's summary
+const lvSitting = () => { const since=+scMem("lv-sit:"+SC.key)||0; return scMarked().filter(m=>!since||!m.created_at||Date.parse(m.created_at)>=since-2000) };
 function lvReview(l){
   const s=((SC.st&&SC.st.steps)||{})[l.n]||{}, next=((SC.st&&SC.st.state.lessons)||[]).find(x=>x.tutor===l.tutor&&x.pos===l.pos+1), ids=(l.exercises||[]).map(e=>e.id), strong=[], later=[];
-  ids.forEach(id=>{ const a=scMarked().filter(m=>m.check_result.exercise===id).map(m=>m.check_result), end=a.findIndex(scPassed); if(end<0) return;
+  ids.forEach(id=>{ const a=lvSitting().filter(m=>m.check_result.exercise===id).map(m=>m.check_result), end=a.findIndex(scPassed); if(end<0) return;
     (a[end].criteria||[]).forEach(c=>(a.slice(0,end).some(k=>(k.criteria||[]).some(x=>x.name===c.name&&!x.met))?later:strong).push(c.name)) });
-  const news=scMarked().map(m=>m.check_result).filter(k=>k.exercise==="challenge"), fresh=news.length&&scPassed(news[news.length-1])?news.length:0;
+  const news=lvSitting().map(m=>m.check_result).filter(k=>k.exercise==="challenge"), fresh=news.length&&scPassed(news[news.length-1])?news.length:0;
   return {goal:s.goal?s.goal.replace(/\.$/,""):"",keep:scSplit(s.explain||l.summary||""),strong,later,fresh,next,nextGoal:next?((((SC.st&&SC.st.steps)||{})[next.n]||{}).goal||""):""};
 }
 const lvList = a => a.map(x=>x.replace(/[.]$/,"")).join("; ");
@@ -136,6 +138,7 @@ function lvReviewHtml(l){ const r=lvReview(l), li=a=>`<ul class="need">${a.map(x
 function lvReviewSay(l){ const r=lvReview(l); return `That was this lesson. ${r.goal?`You worked on this: ${r.goal}. `:""}Keep this in mind. ${r.keep.slice(0,2).join(" ")} ${r.strong.length?`This was right at your first try: ${lvList(r.strong.slice(0,2))}. `:""}${r.later.length?`This needed another try, so practise it once more: ${lvList(r.later.slice(0,2))}. `:""}${r.fresh?"You also used the skill in a new situation, without help. ":""}${r.next?`Next time: ${r.next.title}.`:"This was the last lesson of the course."}` }
 // when the work is marked: say where the student stands and what comes next
 function lvSum(){ const l=scLessonAt(SC.key); if(!l||!LV.led) return; const d=scDone(), ex=l.exercises||[], got=ex.filter(e=>d.has(l.n+":"+e.id)).length, last=scLast(), k=(last&&last.check_result)||{}, no=last&&!scPassed(k), miss=(k.criteria||[]).find(c=>!c.met); lvNote("SUMMARIZE");
+  if(last&&k.exercise==="challenge"&&scPassed(k)){ const run=LV.run; LV.timer=setTimeout(()=>{ if(run!==LV.run||document.hidden) return; lvNote("SUMMARIZE",{how:"lesson, after the new situation"}); lvTell(lvReviewSay(l)) },4000); return }       // the new situation is passed: the teacher closes the lesson
   if(ex.length&&got===ex.length&&!no&&!SC.scene){ const run=LV.run; LV.timer=setTimeout(()=>{ if(run!==LV.run||SC.step!==3||document.hidden) return; scStep(4); lvNote("SUMMARIZE",{how:"lesson"}); lvTell(lvReviewSay(l)) },3500); return }       // time to read the marking, then the teacher closes the lesson
   if(ex.length&&got===ex.length&&!no) return lvTell("That was the last exercise. One thing is left: a new situation in the step Improve. There you work alone.");
   lvTell(no?`This one is not there yet. Take your time.${miss&&k.exercise!=="challenge"?` Work on this point: ${miss.name}.`:""}`:`That is ${got} of ${ex.length} exercises done.`) }
