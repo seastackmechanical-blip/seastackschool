@@ -261,4 +261,4 @@ function lvCtl(){
 }
 function lvPause(){ lvHush(); render() }
 addEventListener("hashchange",()=>{ LV.led=false; if(LV.on) lvStop() });
-document.addEventListener("visibilitychange",()=>{ if(document.hidden&&LV.ear) lvEar(false); if(document.hidden&&(LV.perf||lvOn()&&!LV.hold&&!LV.asked)){ lvHush(); render() } });   // nobody is watching: wait
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&LV.ear) lvEar(false); if(document.hidden&&(LV.perf||lvOn()&&!LV.hold&&!LV.asked)){ const was=lvOn()&&!LV.hold&&!LV.asked; lvHush(); if(was){ LV.hold=true; LV.w.from=Date.now(); lvNote("INTERRUPT",{how:"page hidden during part "+(LV.n+1)+"; held, Carry on repeats it"}) } render() } if(!document.hidden&&lvOn()&&LV.hold){ LV.w.from=Date.now(); render() } });   // nobody is watching: wait
