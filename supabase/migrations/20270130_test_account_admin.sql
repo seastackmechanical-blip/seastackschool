@@ -82,3 +82,33 @@ begin
 end $$;
 revoke all on function public.admin_test_account_set(uuid, text, jsonb, text) from public, anon;
 grant execute on function public.admin_test_account_set(uuid, text, jsonb, text) to authenticated, service_role;
+
+-- Removing a TEST mark must never turn past synthetic activity into genuine records (owner condition, 15 Dec).
+-- So removal is refused once the account appears in ANY other table that points at the account
+-- (bookings, reviews, referrals, payments, enrolments, messages...). It can only be unmarked while it has done nothing.
+create or replace function public.admin_test_mark(p_user uuid, p_on boolean, p_reason text) returns void language plpgsql security definer set search_path to '' as $$
+declare f record; hit boolean;
+begin
+  if not public.is_boss() then raise exception 'Only the owner can mark test accounts' using errcode = '42501'; end if;
+  if char_length(trim(coalesce(p_reason, ''))) < 3 then raise exception 'Write the reason' using errcode = '22023'; end if;
+  if not exists (select 1 from auth.users u where u.id = p_user) then raise exception 'No such account' using errcode = '22023'; end if;
+  if p_on then
+    if exists (select 1 from public.account_test_marks m where m.user_id = p_user) then return; end if;
+    insert into public.account_test_marks (user_id, reason, marked_by) values (p_user, trim(p_reason), (select auth.uid()));
+    insert into public.account_test_mark_log (user_id, action, reason, by_user) values (p_user, 'set', trim(p_reason), (select auth.uid()));
+  else
+    if not exists (select 1 from public.account_test_marks m where m.user_id = p_user) then return; end if;
+    for f in select c.conrelid::regclass::text as tbl, a.attname as col
+             from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+             where c.contype = 'f' and array_length(c.conkey, 1) = 1 and c.connamespace = 'public'::regnamespace
+               and c.confrelid in ('auth.users'::regclass, 'public.learners'::regclass, 'public.teachers'::regclass, 'public.schools'::regclass)
+               and c.conrelid not in ('public.account_test_marks'::regclass, 'public.account_test_mark_log'::regclass, 'public.market_pilot'::regclass,
+                                      'public.learners'::regclass, 'public.teachers'::regclass, 'public.schools'::regclass, 'public.school_private'::regclass)
+    loop
+      execute format('select exists (select 1 from %s where %I = $1)', f.tbl, f.col) into hit using p_user;
+      if hit then raise exception 'This test account already has test activity (%), so it stays marked as TEST. Deactivate its sign-in instead.', f.tbl using errcode = '42501'; end if;
+    end loop;
+    delete from public.account_test_marks m where m.user_id = p_user;
+    insert into public.account_test_mark_log (user_id, action, reason, by_user) values (p_user, 'removed', trim(p_reason), (select auth.uid()));
+  end if;
+end $$;

@@ -8,3 +8,5 @@ alter table public.account_test_mark_log drop column if exists detail;
 alter table public.account_test_mark_log drop constraint account_test_mark_log_action_check;
 alter table public.account_test_mark_log add constraint account_test_mark_log_action_check check (action in ('set', 'removed'));
 alter table public.account_test_marks drop column if exists activities;
+-- Then put back the 20270129 admin_test_mark (without the activity check) by re-running its create statement from
+-- supabase/migrations/20270129_test_marks.sql as "create or replace".

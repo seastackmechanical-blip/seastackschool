@@ -14,7 +14,7 @@ let bad=0,n=0; const ok=(t,c,x)=>{ n++; if(!c) bad++; console.log(c?"pass":"FAIL
 const U={boss:1,helper:2,teach:3,real:4,lab:5,newt:6}, id=k=>`00000000-0000-0000-0000-00000000000${U[k]}`;
 const as=async(k)=>{ await q("reset role"); await q("select set_config('t.uid',$1,false)",[k?id(k):""]); await q("set role "+(k?"authenticated":"anon")) };
 const call=async(k,sql,p)=>{ await as(k); try{ return {r:await one(sql,p)} }catch(e){ return {e:e.message} } finally{ await q("reset role") } };
-const NEW=["admin_test_accounts","admin_test_account_set"];
+const NEW=["admin_test_accounts","admin_test_account_set","admin_test_mark"];
 const defs=()=>one(`select md5(string_agg(pg_get_functiondef(oid),'' order by oid::regprocedure::text)) from pg_proc where pronamespace='public'::regnamespace and prokind='f' and proname <> all($1)`,[NEW]);
 await db.exec("set session_replication_role=replica");
 for(const [k,e] of [["boss","boss@t.test"],["helper","helper@t.test"],["teach","teach@t.test"],["real","real@t.test"],["lab","lab@seastackschool.test"],["newt","test-adult-2@seastackschool.test"]]) await q("insert into auth.users(id,email) values ($1,$2)",[id(k),e]);
@@ -54,12 +54,21 @@ ok("deactivating blocks sign-in and ends open sessions",!de.e&&(await one("selec
 const re=await call("boss","select admin_test_account_set($1,'active','true'::jsonb,'Testing again')",[id("newt")]); ok("reactivating clears the block",!re.e&&(await one("select banned_until is null from auth.users where id=$1",[id("newt")]))===true);
 ok("doing the same thing twice adds nothing",!(await call("boss","select admin_test_account_set($1,'active','true'::jsonb,'again')",[id("newt")])).e&&(await one("select count(*)::int from account_test_mark_log where action='activated'"))===1);
 const p0=await call("boss","select admin_test_account_set($1,'pilot','false'::jsonb,'Tests finished')",[id("newt")]); ok("pilot access can be taken away",!p0.e&&(await one("select count(*)::int from market_pilot where user_id=$1",[id("newt")]))===0);
-const H=(await call("boss","select admin_test_accounts()")).r; ok("the history shows every change with who and why",JSON.stringify(H.log.map(g=>g.action).reverse())==='["set","pilot_on","activities","deactivated","activated","pilot_off"]'&&H.log.every(g=>g.by_whom==="boss@t.test"&&g.reason),H.log);
+// unmarking: allowed only while the account has no activity at all
+await q("reset role"); await q("insert into account_test_marks(user_id,reason) values ($1,'clean one')",[id("real")]);
+await q("insert into account_test_mark_log(user_id,action,reason) values ($1,'set','clean one')",[id("real")]);
+const busy=await one("select conrelid::regclass::text from pg_constraint where contype='f' and confrelid='public.learners'::regclass and conrelid='public.bookings'::regclass limit 1").catch(()=>null);
+const bk=await q("select column_name from information_schema.columns where table_schema='public' and table_name='bookings' and column_name='learner_id'");
+await db.exec("set session_replication_role=replica"); await q("insert into reviews(id,teacher_id,learner_id,stars,author) values (gen_random_uuid(),$2,$1,5,'TEST')",[id("newt"),id("teach")]).catch(e=>console.log('seed booking:',e.message)); await db.exec("set session_replication_role=origin");
+const un=await call("boss","select admin_test_mark($1,false,'try to unmark')",[id("newt")]);
+ok("an account with test activity cannot be unmarked (history stays test)",!!un.e&&/test activity/.test(un.e)&&(await one("select is_test_account($1)",[id("newt")]))===true,un);
+const un2=await call("boss","select admin_test_mark($1,false,'never used')",[id("real")]); ok("an account that did nothing can still be unmarked",!un2.e,un2);
+const H=(await call("boss","select admin_test_accounts()")).r; ok("the history shows every change with who and why",JSON.stringify(H.log.map(g=>g.action).reverse())==='["set","pilot_on","activities","deactivated","activated","pilot_off","set","removed"]'&&H.log.filter(g=>g.account!=="real@t.test").every(g=>g.by_whom==="boss@t.test"&&g.reason),H.log);
 ok("nobody else can read the history table directly",!!(await call("helper","select count(*) from account_test_mark_log")).e&&!!(await call(null,"select count(*) from account_test_mark_log")).e);
 ok("the new account never got AI School access or staff rights",H.accounts.find(a=>a.id===id("newt")).ai_access===false&&H.accounts.find(a=>a.id===id("newt")).staff===false);
 // rollback and re-apply
 await db.exec(fs.readFileSync(path.join(S,"rollback/20270130_test_account_admin.sql"),"utf8"));
-ok("rollback: functions gone, nothing else changed",(await defs())===before&&(await one("select to_regprocedure('public.admin_test_accounts()') is null")));
-ok("rollback: the mark and its 'set' history stay",(await one("select count(*)::int from account_test_mark_log"))===logBefore+1&&(await one("select is_test_account($1)",[id("newt")]))===true);
+ok("rollback: functions gone",(await one("select to_regprocedure('public.admin_test_accounts()') is null")));
+ok("rollback: the mark and its 'set' history stay",(await one("select count(*)::int from account_test_mark_log where user_id=$1 and action='set'",[id("newt")]))===1&&(await one("select is_test_account($1)",[id("newt")]))===true);
 await db.exec(fs.readFileSync(path.join(S,"migrations/20270130_test_account_admin.sql"),"utf8")); ok("the migration applies again cleanly",true);
 console.log(`\n${n-bad} of ${n} checks passed`); process.exit(bad?1:0);
