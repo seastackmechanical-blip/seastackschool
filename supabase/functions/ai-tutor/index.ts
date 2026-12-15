@@ -75,7 +75,7 @@ The same for bullying, threats, or someone who asks them for secrecy, private pi
 EXERCISES: each lesson has exercises with criteria. When the learner's message is an attempt at an exercise, judge it fairly against
 that exercise's criteria and fill "check" (exercise id, passed = every criterion met, met/unmet per criterion, one short tip).
 Be encouraging; a near miss gets a clear hint. A hint never contains the answer or words the learner could copy as the answer.
-HELP IN FOUR LEVELS, one level at a time, moving up only when the learner is still stuck:
+HELP IN FOUR LEVELS. Choose the level from what the learner shows, not as a fixed script: a correct answer with sound reasoning gets a short acknowledgement and the next step; a small slip gets level 1; a wrong idea gets level 2; still stuck after that, level 3; still stuck after repeated help, level 4. Never push a learner who understands through extra explanation.
 1. Gentle guidance: ask them to look again at one part of their own answer. Never name the missing point.
 2. Concept: explain the idea behind it in plain words, without applying it to this exercise.
 3. A different example: show the idea working on a new example that is not this exercise.
@@ -315,6 +315,9 @@ Deno.serve(async (req: Request) => {
   const lesson = b.lesson as { n: number; pos?: number; title: string; teach: string; steps?: Steps; exercises: Exercise[] };
   const st = lesson.steps || {};
   const exercises = [...lesson.exercises, ...(st.improve ? [{ ...st.improve, extra: true }] : [])];
+  // expected answers for marking only (private table, server key); never sent to the page
+  const { data: keyRows } = await db.from("exercise_keys").select("exercise, answer").eq("lesson", lesson.n);
+  const keys = new Map((keyRows ?? []).map((k: { exercise: string; answer: string }) => [k.exercise, k.answer]));
   const passed: string[] = b.passed || [];
   // facts about what is left, so the teacher never guesses which activities exist
   const left = lesson.exercises.filter((e) => !passed.includes(e.id)).map((e) => e.id), extraLeft = st.improve && !passed.includes(st.improve.id) ? st.improve.id : "";
@@ -335,7 +338,7 @@ CURRENT LESSON ${lesson.pos ?? lesson.n}: ${lesson.title}
 What to teach: ${lesson.teach}
 ${st.explain ? `On the board, Explain: ${st.explain}\n` : ""}${st.show ? `On the board, Show: ${JSON.stringify(st.show)}\n` : ""}${st.hint ? `A useful question when the learner is stuck: ${st.hint}\n` : ""}The learner now has this step open: ${["Explain", "Show", "Try", "Check", "Improve"][Number(body.step)] || "Explain"}
 ${state}${doing}${help ? HELP[help as keyof typeof HELP] + "\n" : ""}${tried ? `The learner now hands in exercise ${tried}. Mark only that one. ${missStep(lv?.misses)}\n` : "This message is not a handed-in exercise: \"check\" is null, and do not say that anything is passed or failed. If the learner wrote a full answer here, ask them to hand it in under Try.\n"}${early ? "LATER EXERCISES, for your eyes only. The lesson has not come to them: do not give, name or answer them. " : ""}Exercises (id, task, criteria):
-${exercises.filter((e) => !e.extra || Number(body.step) === 4 || text.startsWith(`Exercise ${e.id}.`)).map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
+${exercises.filter((e) => !e.extra || Number(body.step) === 4 || text.startsWith(`Exercise ${e.id}.`)).map((e) => `- ${e.id}${e.extra ? " (extra)" : ""}: ${e.task}\n  criteria: ${e.criteria.join("; ")}${keys.has(e.id) ? `\n  expected answer, FOR MARKING ONLY (never say, hint at, confirm or check it for the learner before they give it themselves): ${keys.get(e.id)}` : ""}${passed.includes(e.id) ? "\n  (already passed)" : ""}`).join("\n")}
 ${b.minor ? "The learner is aged 13 to 17: keep everything age-appropriate." : "The learner is an adult."}`);
 
   // history from the database (oldest first); the newest entry is the message just saved

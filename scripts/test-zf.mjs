@@ -1,0 +1,22 @@
+// Targeted checks for engine zf (run: node scripts/test-zf.mjs). Source-level: no AI calls, no database.
+import fs from "fs";
+const s = fs.readFileSync("supabase/functions/ai-tutor/index.ts", "utf8");
+let n = 0, bad = 0; const t = (ok, m) => { n++; if (!ok) { bad++; console.log("FAIL", m); } };
+const scene = s.slice(s.indexOf("if (scene) {"), s.indexOf("if (scene) {") + 2600);
+t(/criteria: passed \? scene\.criteria\.map/.test(scene), "point names go to the page only after a pass");
+t(/met\.map\(\(m\) => \(\{ name: "", met: m/.test(scene), "after a fail the page gets only met/unmet, no names");
+t(!/\(x\.met\.every\(Boolean\) \? y : x\)\.comment/.test(scene), "the examiner's comment (which names missing points) is not used after a fail");
+t(/points shown/.test(scene) && /different situation/.test(scene), "fail reply gives a count and promises a different situation");
+t(/scene\.criteria\.map\(\(name, i\) => \(\{ name, met: met\[i\]/.test(scene) && /passed = met\.every\(Boolean\)/.test(scene), "pass still needs every point agreed by both markings");
+t(/from\("exercise_keys"\)/.test(s) && /FOR MARKING ONLY/.test(s), "expected answers are read server-side for marking only");
+const fin = s.slice(s.indexOf("const finish = async"), s.indexOf("const finish = async") + 900);
+t(!/keys/.test(fin), "expected answers never enter what is sent back to the page");
+t(/Choose the level from what the learner shows, not as a fixed script/.test(s), "help is adaptive, not scripted");
+t(/Never push a learner who understands/.test(s), "fast learners are not forced through explanations");
+t(/neutral/.test(s) && /dictates/.test(s), "guiding questions must be neutral, with an example of one that dictates");
+t(/that work done this way is practice/.test(s) && /new situation in Improve is where they show it on their own/.test(s), "guided solutions count as practice; mastery only in a new situation");
+t(/const ENGINE = "2026-12-15zf"/.test(s), "engine label is zf");
+const mig = fs.readFileSync("supabase/migrations/20261223_exercise_keys.sql", "utf8");
+t(/enable row level security/.test(mig) && /revoke all on public\.exercise_keys from public, anon, authenticated/.test(mig) && !/create policy/.test(mig), "answer table: RLS on, no policies, no grants");
+t(!/3,?970/.test(mig) && !/3,?970/.test(s), "no expected answer is written into the public repository");
+console.log(`${n} checks, ${bad} failed`); process.exit(bad ? 1 : 0);
