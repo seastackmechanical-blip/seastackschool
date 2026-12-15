@@ -98,6 +98,7 @@ const mkSay = (h,t,b="") => mkPage("",`<section class="band"><div class="in"><di
 // minutes are on the teacher's own clock. All of this is checked again in the database when somebody books.
 function mkSlots(c, t, sc, now){
   const out=[]; if(!c.openHours||c.type!=="private"||!t.tz) return out;
+  if(sc.free) return (sc.free[c.id]||[]).slice();   // free times worked out by the database (teacher privacy); the old way below only runs against an older database
   const base=new Date(now); base.setUTCHours(0,0,0,0);
   for(let i=-1;i<16;i++){ const d=base.getTime()+i*864e5, dow=new Date(d).getUTCDay();
     for(const [w,a,b] of sc.hours||[]) if(w===dow) for(let m=a;m+c.mins<=b;m+=30) out.push(Math.round(d+m*6e4-tzOffsetAt(t.tz,d+m*6e4)*36e5)); }
@@ -116,6 +117,15 @@ sessions = function(c){
   return l.filter(s=>mkAllowed(c,t,sc,s.start.getTime(),now)).sort((a,b)=>a.start-b.start);
 };
 
+// Booking an open-hours time: ask the database again just before confirming, so a time that was taken a moment ago is not offered,
+// and fetch the free times again afterwards, so a booked time disappears at once. The database still refuses any clash on its own.
+const mkPrevBook = bookReal;
+bookReal = async function(){
+  const c=cls(RB.cid), start=RB.key?+RB.key.split("@")[1]:0, live=c&&c.real&&MK.st&&MK.st.on&&MK.sched[c.t];
+  if(live){ await mkLoad(); if(!sessions(c).some(s=>+s.start===start&&s.left)){ RB.err="That time has just been taken. Please choose another time."; RB.key=null; render(); showRealBooking(); return } }
+  await mkPrevBook();
+  if(live){ await mkLoad(); if(!RB.done) showRealBooking() }
+};
 /* ---------- the first page: four ways in ---------- */
 function mkLearn(){
   const card=(h,t,to,b,tag="")=>`<article class="card stack tc"><h2 style="font-size:1.7rem">${h}</h2>${tag?`<p><span class="tag">${tag}</span></p>`:""}<p class="sub">${t}</p><div class="gap"></div><div><a class="b" href="${to}">${b}</a></div></article>`;
@@ -133,7 +143,7 @@ function mkTeachers(){
       reviews:rv.length, avg:rv.length?rv.reduce((a,b)=>a+b.stars,0)/rv.length:0, checked:(t.quals||[]).some(q=>q.by==="site"), given:sc.given||0, keeps:+!(all>=10&&sc.dropped/all>.1), fresh:rv.length<5&&!!t.joined&&now-Date.parse(t.joined)<90*864e5};
   });
 }
-const MK_DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"], MK_SORT=[["best","Best match"],["price","Lowest price"],["soon","Free soonest"],["rating","Highest rating"],["lessons","Most lessons given here"]];
+const MK_DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"], MK_SORT=[["best","Best match"],["price","Lowest price"],["soon","Free soonest"],["rating","Highest rating"]];
 const mkUniq = l => [...new Set(l.filter(Boolean))].sort();
 // one class has to fit the choices about the lesson (age, price, language, place, size and day), not two different classes
 function mkClassFits(x,F){
